@@ -1011,19 +1011,29 @@ function restTime(c){
 const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion(),_P=new THREE.Quaternion(),_Qw=new THREE.Quaternion(),_Qr=new THREE.Quaternion(),_Tw=new THREE.Quaternion(),_Tr=new THREE.Quaternion(),_Sr=new THREE.Quaternion(),_Tg=new THREE.Quaternion(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3();
 let ampBones=null;
 /* keep the dancer facing the audience: hips yaw is eased toward front, fading to zero at a half turn so spins never jump */
-/* idle greeting: while waiting for the song she raises her right hand and waves */
+/* idle greeting: aim the arms in world space (so it works whatever the rig's axes are): left arm relaxed down, right hand up beside the head, forearm swinging side to side */
 let waveB=null,waveAmt=0;
-function idleWave(up){const tsec=performance.now()/1000;
-  if(!waveB){const o=n=>{const k=boneMap['mixamorig'+n];return k?model.getObjectByName(k):null;};waveB={la:o('LeftArm'),a:o('RightArm'),f:o('RightForeArm'),h:o('RightHand')};}
-  const {a,f,h,la}=waveB;if(!a||!f)return;
-  if(la)la.quaternion.premultiply(_Qr.setFromAxisAngle(new THREE.Vector3(0,0,1),LEFT_SIGN*2.7*up));
-  const sw=Math.sin(tsec*7);
-  const z=new THREE.Vector3(0,0,1),x=new THREE.Vector3(1,0,0);
-  a.quaternion.premultiply(_Tg.setFromAxisAngle(z,WAVE_SIGN*0.9*up));
-  f.quaternion.multiply(_Tg.setFromAxisAngle(z,WAVE_SIGN*1.6*up+WAVE_SIGN*.45*sw*up));
-  if(h)h.quaternion.multiply(_Tg.setFromAxisAngle(x,.25*sw*up));
+const _w1=new THREE.Vector3(),_w2=new THREE.Vector3(),_wq=new THREE.Quaternion(),_wp=new THREE.Quaternion(),_wn=new THREE.Quaternion();
+function aimBone(b,c,target,amt){
+  b.updateWorldMatrix(true,false);c.updateWorldMatrix(true,false);
+  _w1.setFromMatrixPosition(b.matrixWorld);_w2.setFromMatrixPosition(c.matrixWorld);_w2.sub(_w1).normalize();
+  _wq.setFromUnitVectors(_w2,target);
+  b.getWorldQuaternion(_wn);_wn.premultiply(_wq);
+  if(b.parent){b.parent.getWorldQuaternion(_wp);_wp.invert();_wn.premultiply(_wp);}
+  b.quaternion.slerp(_wn,amt);
 }
-const WAVE_SIGN=1,LEFT_SIGN=-1;
+function idleWave(amt){
+  if(!waveB){const o=n=>{const k=boneMap['mixamorig'+n];return k?model.getObjectByName(k):null;};
+    waveB={la:o('LeftArm'),lf:o('LeftForeArm'),lh:o('LeftHand'),ra:o('RightArm'),rf:o('RightForeArm'),rh:o('RightHand'),ll:o('LeftUpLeg'),rl:o('RightUpLeg')};}
+  const W=waveB;if(!W.ra||!W.rf||!W.rh||!W.la||!W.lf||!W.ll||!W.rl)return;
+  W.ll.updateWorldMatrix(true,false);W.rl.updateWorldMatrix(true,false);
+  const R=new THREE.Vector3().setFromMatrixPosition(W.rl.matrixWorld).sub(new THREE.Vector3().setFromMatrixPosition(W.ll.matrixWorld));R.y=0;R.normalize();
+  const sw=Math.sin(performance.now()/1000*7);
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z).normalize();
+  aimBone(W.la,W.lf,V(-R.x*.18,-1,-R.z*.18),amt);aimBone(W.lf,W.lh,V(-R.x*.1,-1,-R.z*.1),amt);
+  aimBone(W.ra,W.rf,V(R.x*.75,.45,R.z*.75),amt);
+  aimBone(W.rf,W.rh,V(R.x*(.1+.55*sw),1,R.z*(.1+.55*sw)),amt);
+}
 function faceCamera(){
   if(!hipsB||!hipsB.parent)return;
   hipsB.parent.updateWorldMatrix(true,false);hipsB.parent.matrixWorld.decompose(_v1,_P,_v2);
