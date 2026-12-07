@@ -1002,6 +1002,18 @@ function restTime(c){
 }
 const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion(),_P=new THREE.Quaternion(),_Qw=new THREE.Quaternion(),_Qr=new THREE.Quaternion(),_Tw=new THREE.Quaternion(),_Tr=new THREE.Quaternion(),_Sr=new THREE.Quaternion(),_Tg=new THREE.Quaternion(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3();
 let ampBones=null;
+/* keep the dancer facing the audience: hips yaw is eased toward front, fading to zero at a half turn so spins never jump */
+function faceCamera(){
+  if(!hipsB||!hipsB.parent)return;
+  hipsB.parent.updateWorldMatrix(true,false);hipsB.parent.matrixWorld.decompose(_v1,_P,_v2);
+  _Qw.copy(_P).multiply(hipsB.quaternion);
+  let y=Math.atan2(2*(_Qw.w*_Qw.y+_Qw.x*_Qw.z),1-2*(_Qw.y*_Qw.y+_Qw.z*_Qw.z));
+  const base=(S.faceBase||0);y-=base;y=Math.atan2(Math.sin(y),Math.cos(y));
+  const ny=y*(1+Math.cos(y))/2*.8+y*.0;
+  _Tg.setFromAxisAngle(_v1.set(0,1,0),ny-y);
+  _Qw.premultiply(_Tg);
+  hipsB.quaternion.copy(_P.clone().invert().multiply(_Qw));
+}
 function applyAmp(parts,amp){
   if(!ampBones){ampBones=[];model.traverse(o=>{if(o.isBone&&!/Hips$/.test(o.name))ampBones.push(o);});}
   const per=new Map();let tot=0;for(const [c,w] of parts){per.set(c,(per.get(c)||0)+w);tot+=w;}
@@ -1053,6 +1065,7 @@ function poseAt(idx,pb,idleStep,idleT){
   const amp=ampAt(idx<0?0:pb)*(1-.75*dip);
   mixer.update(0);
   if(amp<.995)applyAmp(parts,amp);
+  faceCamera();
   let wt=0,wn=0;for(const c of S.clips)for(let k=0;k<2;k++){const w=c.acts[k].weight;wt+=w;if(c.noRoot)wn+=w;}
   groundFeet(wt>0?wn/wt:0);
 }
