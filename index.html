@@ -823,12 +823,15 @@ $('file').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
     setStatus('Decoding and analysing…');stopAudio();S.started=false;
-    const ctx=ensureCtx(),buf=await ctx.decodeAudioData(await f.arrayBuffer());
+    const ctx=ensureCtx();try{await ctx.resume();}catch(_){}
+    const raw=await f.arrayBuffer();
+    /* callback form first: older Safari has no promise-returning decodeAudioData */
+    const buf=await new Promise((ok,no)=>{try{const r=ctx.decodeAudioData(raw,ok,no);if(r&&r.then)r.then(ok,no);}catch(e){no(e);}});
     await new Promise(r=>setTimeout(r,30));
     const a=await analyzeSong(buf);
     S.song={kind:'file',buffer:buf,feat:a.feat,loop:false,label:`Uploaded: ${f.name} (${Math.round(buf.duration)} s)`};
     applyBeats(S.song,a.all,a.down);computeBlocks(S.song);syncTempoUi();regen();setStatus('Analysed: ~'+S.song.bpm+' BPM');
-  }catch(err){setStatus('Could not read that audio file');}
+  }catch(err){console.error('Song load failed',err);setStatus('Could not use that file: '+((err&&(err.message||err.name))||'this browser cannot decode it')+' (try mp3/wav/m4a)');}
   e.target.value='';
 });
 $('clipFile').addEventListener('change',async e=>{
