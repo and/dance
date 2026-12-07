@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beat-synced dance step prototype</title>
+<style>
+:root{--bg:#0f1117;--panel:#171a23;--line:#2a2f3d;--fg:#e8eaf0;--mut:#9aa1b2;--acc:#ff5d8f;--acc2:#4de1c1;--e1:#3b4a6b;--e2:#6b5bd6;--e3:#d9457a}
+@media (prefers-color-scheme:light){:root{--bg:#f4f5f9;--panel:#ffffff;--line:#dcdfe9;--fg:#171a23;--mut:#5b6377;--e1:#7d8fb8;--e2:#8b7df0;--e3:#e5608f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:16px 24px 2px;max-width:1280px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{margin:0;color:var(--mut);max-width:80ch}
+.grid{max-width:1280px;margin:0 auto;padding:8px 24px 24px}
+@media (max-width:900px){.grid{padding:8px 14px 20px}header{padding:14px 14px 2px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.stagewrap{position:relative;aspect-ratio:16/9;max-height:calc(100vh - 90px);width:100%;min-height:320px;background:#12141c;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.hud{position:absolute;left:0;right:0;bottom:0;padding:34px 16px 12px;padding-right:min(380px,46%);background:linear-gradient(transparent,rgba(10,12,18,.88));color:#fff;pointer-events:none}
+#stepName{font-size:24px;font-weight:700;letter-spacing:-.01em}
+#stepDesc{font-size:13px;color:#c9cfdd;min-height:19px;max-width:76ch}
+.counts{display:flex;gap:6px;margin-top:8px}
+.counts span{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:15px;background:rgba(255,255,255,.1);color:#aab;transition:background .06s}
+.counts span.on{background:var(--acc);color:#fff;transform:scale(1.08)}
+.counts span.down{outline:2px solid var(--acc2)}
+.hint{position:absolute;top:10px;right:12px;font-size:11px;color:#8f97aa;pointer-events:none}
+.status{position:absolute;top:10px;left:12px;font-size:12px;color:#fff;background:rgba(0,0,0,.45);padding:3px 9px;border-radius:99px}
+.tlwrap{padding:10px 12px 12px}
+.tlhead{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px}
+.tl{position:relative;overflow-x:auto;padding-bottom:4px}
+.tlin{display:flex;position:relative;height:44px;min-width:100%;cursor:pointer}
+.seg{flex:1 1 0;min-width:0;border-left:1px solid rgba(255,255,255,.25);padding:4px 5px;font-size:10.5px;line-height:1.2;color:#fff;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:.72}
+.seg.blk{border-left:3px solid var(--bg)}
+.seg.e1{background:var(--e1)}.seg.e2{background:var(--e2)}.seg.e3{background:var(--e3)}
+.seg.acc{box-shadow:inset 0 3px 0 var(--acc2)}
+.seg.cur{opacity:1;outline:2px solid var(--fg);outline-offset:-2px}
+.playhead{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--acc2);box-shadow:0 0 6px var(--acc2);pointer-events:none;left:0}
+.legend{display:flex;gap:12px;font-size:11px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.bar{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;align-items:center;z-index:3}
+.bar button,.bar .filebtn{background:rgba(15,17,23,.78);color:#fff;border-color:rgba(255,255,255,.22);backdrop-filter:blur(6px)}
+.bar button.primary{background:var(--acc);border-color:var(--acc)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgba(0,0,0,.35);padding:14px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;z-index:20;transform:translateX(100%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
+.drawer.open{transform:none;visibility:visible;transition-delay:0s}
+.dhead{display:flex;justify-content:space-between;align-items:center}
+.dhead h2{margin:0;font-size:16px}
+.aboutd summary{cursor:pointer;font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+@media (max-width:700px){.bar{bottom:auto;top:44px}.hud{padding-right:16px}}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.filebtn{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:7px 11px;border-radius:8px;cursor:pointer}
+button:hover,.filebtn:hover{border-color:var(--acc2)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.on{border-color:var(--acc2);box-shadow:inset 0 0 0 1px var(--acc2)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.filebtn input{display:none}
+label.l{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:5px}
+input[type=range]{width:100%;margin:0;accent-color:var(--acc)}
+input[type=number]{font:inherit;font-size:13px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:74px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.kv b{color:var(--mut);font-weight:500}
+.note{font-size:12px;color:var(--mut)}
+ol.next{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+ol.next li{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px}
+ol.next li.now{border-color:var(--acc);background:rgba(255,93,143,.08)}
+ol.next small{display:block;color:var(--mut);font-size:11.5px}
+h3{margin:0;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.lib{display:flex;flex-direction:column;gap:6px;margin:6px 0 8px}
+.libr{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px}
+.libr .t{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.libr .t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.libr .m{display:flex;gap:8px;align-items:center;margin-top:5px;font-size:12px;color:var(--mut)}
+.libr input{width:64px;padding:3px 6px}
+.libr button{padding:2px 8px;font-size:12px}
+.about{display:grid;gap:12px;font-size:13px;color:var(--mut);margin-top:8px}
+.about h3{margin-bottom:6px}.about ul{margin:0;padding-left:18px}.about li{margin-bottom:3px}
+</style>
+
+<header><h1>Beat-synced dance steps</h1></header>
+
+<main class="grid">
+  <section>
+    <div class="stagewrap" id="wrap">
+      <canvas id="c"></canvas>
+      <div class="status" id="status">Loading dancer…</div>
+      <div class="hint">drag to orbit · scroll to zoom</div>
+      <div class="bar">
+        <button class="primary" id="play" disabled>▶ Play</button>
+        <label class="filebtn">Choose song<input type="file" id="file" accept="audio/*"></label>
+        <button id="gear" aria-expanded="false" aria-controls="drawer" title="Controls (C)">⚙ Controls</button>
+      </div>
+      <div class="hud">
+        <div id="stepName">Press play</div>
+        <div id="stepDesc">Choose a song, then press play.</div>
+        <div class="counts" id="counts"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="drawer" id="drawer" aria-label="Controls">
+    <div class="dhead"><h2>Controls</h2><button id="gclose" aria-label="Close controls">✕</button></div>
+    <div class="card tlwrap">
+      <div class="tlhead"><span>Choreography timeline (click to jump)</span><span id="tlinfo"></span></div>
+      <div class="tl" id="tl"><div class="tlin" id="tlin"></div><div class="playhead" id="ph"></div></div>
+      <div class="legend"><span><i style="background:var(--e1)"></i>soft section</span><span><i style="background:var(--e2)"></i>medium</span><span><i style="background:var(--e3)"></i>high energy</span></div>
+    </div>
+
+
+    <div class="row">
+      <button id="restart">⟲ Restart</button>
+      <button id="remix">Remix steps</button>
+    </div>
+
+    <div>
+      <label class="l">Song</label>
+      <div class="row">
+        <button id="srcDemo" class="on">Demo loop</button>
+      </div>
+      <div class="note" id="songLabel" style="margin-top:6px"></div>
+    </div>
+
+    <div>
+      <label class="l">Tempo (BPM)</label>
+      <input type="range" id="bpmRange" min="80" max="150" step="1" value="120">
+      <div class="row" style="margin-top:6px">
+        <input type="number" id="bpmNum" min="40" max="240" step="0.5" value="120">
+        <button id="half" disabled>½×</button><button id="dbl" disabled>2×</button><button id="shift" disabled>Shift “1”</button>
+      </div>
+    </div>
+
+    <div>
+      <h3>Motion library</h3>
+      <div class="lib" id="lib"></div>
+      <label class="filebtn" style="display:inline-block">Add your own clips (.fbx .bvh .glb)<input type="file" id="clipFile" accept=".glb,.gltf,.fbx,.bvh" multiple></label>
+      <details class="note" style="margin-top:8px"><summary style="cursor:pointer;color:var(--fg)">Where to get more motion</summary>
+        <p style="margin:6px 0 4px"><b>Mixamo (free Adobe login):</b> pick a dance, choose FBX Binary, Without Skin, then drop the .fbx files here. No conversion step. Try hip hop, salsa, house, bhangra-style and slow-sway clips; 20–30 different clips make the variety obvious.</p>
+        <p style="margin:0 0 4px"><b>CMU mocap (BVH):</b> download .bvh files (for example the CMU dance trials as BVH) and drop them here. Bones are matched by name and hierarchy, then re-aimed onto this character, so differently named skeletons work. AMASS uses SMPL body models, not BVH, so convert it to BVH first, and its licence is non-commercial.</p>
+        <p style="margin:0">Respect each source's licence. Clips stay in your browser and are not uploaded.</p></details>
+      <div class="note" style="margin-top:6px" id="libNote">Drop Mixamo .fbx files (Without Skin) straight in, or .bvh mocap such as CMU (retargeted onto this character), or .glb. Several at once is fine. Clips stay in your browser.</div>
+    </div>
+
+    <div>
+      <h3>Analysis</h3>
+      <div class="kv" id="analysis" style="margin-top:6px"></div>
+    </div>
+
+    <div>
+      <h3>Now and next</h3>
+      <ol class="next" id="next" style="margin-top:6px"></ol>
+    </div>
+    <details class="aboutd"><summary>About this prototype</summary><div class="about">
+  <div>
+    <h3>What is real here</h3>
+    <ul>
+      <li>A skinned, textured character playing real motion-capture data (a Mixamo Samba clip), not hand-coded poses.</li>
+      <li>The clip is sliced into overlapping 8-count segments (starting every second beat), each rated soft, medium or high by how much the body moves.</li>
+      <li>Segment playback is driven by the audio clock and stretched to the song's tempo, so steps land on the beat.</li>
+      <li>Steps blend into each other with a cross-fade centred on the beat, and the next step is chosen (and entered at the clip position) whose first pose is closest to where the last one ended, so cuts stay smooth.</li>
+      <li>Nothing about a song is hard-coded: tempo, a beat map that follows drift and phase shifts, section energy, accents (new part, drop, build) and repeated sections are all measured from the audio. Accents get the most active steps, calm sections the quietest, and repeated music repeats the step.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Still limited</h3>
+    <ul>
+      <li>Only one bundled clip, so the "steps" are parts of one Samba. Variety needs more mocap: drop Mixamo .fbx or CMU .bvh files into the library on the right.</li>
+      <li>Each clip's own tempo is estimated from its motion (you can correct it) and the segments are not labelled as named dance steps.</li>
+      <li>Clothes are part of the skinned body. There is no cloth simulation like the NeDO demo.</li>
+      <li>Tempo and beats are estimated from the audio and can land on half or double time or on the wrong “1”; ½×, 2× and Shift “1” fix that. Time signature is assumed 4/4.</li>
+    </ul>
+  </div>
+</div></details>
+  </aside>
+</main>
+
+
+
+<script src="michelle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/BVHLoader.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const ENERGY_LABEL=['','soft','medium','high'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+if(typeof THREE==='undefined'||!THREE.GLTFLoader){ $('status').textContent='Could not load 3D libraries'; return; }
+
+/* ---------------- 3D scene ---------------- */
+const cv=$('c'), wrap=$('wrap');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x12141c).convertSRGBToLinear();scene.fog=new THREE.Fog(new THREE.Color(0x12141c).convertSRGBToLinear(),7,16);
+const camera=new THREE.PerspectiveCamera(38,16/10,.1,50);
+scene.add(new THREE.HemisphereLight(0xcfd8ff,0x1a1c28,.8));
+const key=new THREE.DirectionalLight(0xfff1e6,1.2);key.position.set(2.5,5,3.5);key.castShadow=true;
+key.shadow.mapSize.set(1024,1024);key.shadow.camera.left=-3;key.shadow.camera.right=3;key.shadow.camera.top=3;key.shadow.camera.bottom=-3;key.shadow.camera.near=1;key.shadow.camera.far=12;key.shadow.bias=-.0004;
+scene.add(key);
+const pinkL=new THREE.PointLight(0xff5d8f,1,9);pinkL.position.set(-2.4,2.2,-1.8);scene.add(pinkL);
+const tealL=new THREE.PointLight(0x4de1c1,1,9);tealL.position.set(2.6,1.8,-1.6);scene.add(tealL);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(3.4,64),new THREE.MeshStandardMaterial({color:new THREE.Color(0x232739).convertSRGBToLinear(),roughness:.75,metalness:.05}));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+const grid=new THREE.GridHelper(6.8,17,new THREE.Color(0x3a4163).convertSRGBToLinear(),new THREE.Color(0x2c3250).convertSRGBToLinear());grid.position.y=.002;scene.add(grid);
+const ringMat=new THREE.MeshBasicMaterial({color:0x4de1c1,transparent:true,opacity:.3,side:THREE.DoubleSide});
+const ring=new THREE.Mesh(new THREE.RingGeometry(1.2,1.26,64),ringMat);ring.rotation.x=-Math.PI/2;ring.position.y=.01;scene.add(ring);
+
+let camTh=.25,camPh=1.4,camR=4.5,drag=null;
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId);}catch(_){}cv.style.cursor='grabbing';});
+cv.addEventListener('pointermove',e=>{if(!drag)return;camTh-=(e.clientX-drag.x)*.008;camPh=clamp(camPh-(e.clientY-drag.y)*.006,.6,1.65);drag={x:e.clientX,y:e.clientY};});
+const endDrag=()=>{drag=null;cv.style.cursor='grab';};
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('wheel',e=>{e.preventDefault();camR=clamp(camR+e.deltaY*.003,2.2,7);},{passive:false});
+function resize(){const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+new ResizeObserver(resize).observe(wrap);resize();
+
+/* ---------------- Character + motion clips ---------------- */
+const gltfLoader=new THREE.GLTFLoader();
+let tFrame=null,restInfo=null,model=null,mixer=null,boneMap={},modelHipsName='',modelHipsQ=null,modelParentQ=null,refUp=null,refFwd=null;
+const S={ctx:null,song:null,seq:[],steps:[],clips:[],seed:1,src:null,t0:0,started:false,idx:-2,cnt:-1,ready:false};
+const normName=n=>String(n).replace(/[:\s]/g,'');
+
+function indexBones(){
+  boneMap={};
+  model.traverse(o=>{if(o.name){boneMap[normName(o.name)]=o.name;}});
+  modelHipsName=boneMap['mixamorigHips']||boneMap['Hips']||'';
+  const hb=model.getObjectByName(modelHipsName);modelHipsQ=hb?hb.quaternion.clone():null;
+  modelParentQ=null;if(hb&&hb.parent){model.updateMatrixWorld(true);modelParentQ=hb.parent.getWorldQuaternion(new THREE.Quaternion());}
+  const dirs=bodyDirs();if(dirs){refUp=dirs.up;refFwd=dirs.fwd;}
+  /* True bind pose (T-pose) from the skin's inverse bind matrices: the node rest pose of Mixamo exports can lie on its back. Kept for retargeting BVH. */
+  restInfo={};tFrame=null;model.updateMatrixWorld(true);
+  const bindW={},bindP={};
+  model.traverse(m=>{if(!m.isSkinnedMesh)return;m.skeleton.bones.forEach((b,i)=>{if(bindW[b.name])return;
+    const M=m.skeleton.boneInverses[i].clone().invert(),q=new THREE.Quaternion(),p=new THREE.Vector3(),sc=new THREE.Vector3();M.decompose(p,q,sc);bindW[b.name]=q;bindP[b.name]=p;});});
+  const order=[];model.traverse(o=>{if(o.isBone)order.push(o);});
+  order.forEach(o=>{const par=o.parent&&o.parent.isBone?o.parent.name:null;
+    restInfo[o.name]={parent:par,baseQ:par?null:(o.parent?o.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion()),w:(bindW[o.name]||o.getWorldQuaternion(new THREE.Quaternion())).clone()};});
+  order.forEach(o=>{const r=restInfo[o.name],pw=r.parent?restInfo[r.parent].w:r.baseQ;r.q=pw.clone().invert().multiply(r.w);});
+  const bp=n=>{const b=bone(n);return b&&bindP[b.name]?bindP[b.name]:null;};
+  const hp=bp('Hips'),hd=bp('Head'),lu=bp('LeftUpLeg'),ru=bp('RightUpLeg');
+  if(hp&&hd&&lu&&ru){const up=hd.clone().sub(hp).normalize(),left=lu.clone().sub(ru);left.sub(up.clone().multiplyScalar(left.dot(up))).normalize();
+    tFrame={up,left,fwd:new THREE.Vector3().crossVectors(left,up).normalize()};}
+}
+function bone(n){return model.getObjectByName(boneMap['mixamorig'+n]||boneMap[n]||'');}
+function bodyDirs(){
+  const h=bone('Hips'),hd=bone('Head'),f=bone('LeftFoot'),t=bone('LeftToeBase');
+  if(!h||!hd||!f||!t)return null;
+  model.updateMatrixWorld(true);
+  const a=new THREE.Vector3(),b=new THREE.Vector3();
+  hd.getWorldPosition(a);h.getWorldPosition(b);const up=a.sub(b).normalize();
+  t.getWorldPosition(a);f.getWorldPosition(b);const fwd=a.sub(b);fwd.y=0;fwd.normalize();
+  return {up,fwd};
+}
+/* Try a few constant rotations on top of the rest-pose alignment and keep the one that stands the dancer upright, facing the same way. */
+function pickHipsFix(base,raw){
+  const hb=bone('Hips');
+  const tr=raw.tracks.find(t=>/Hips\.quaternion$/.test(normName(t.name)));
+  if(!base||!hb||!tr||!refUp)return base;
+  const q0=new THREE.Quaternion(tr.values[0],tr.values[1],tr.values[2],tr.values[3]);
+  const saved=hb.quaternion.clone(),E=THREE.Euler,rots=[[0,0,0],[Math.PI,0,0],[0,Math.PI,0],[0,0,Math.PI],[Math.PI/2,0,0],[-Math.PI/2,0,0],[0,Math.PI/2,0],[0,-Math.PI/2,0],[0,0,Math.PI/2],[0,0,-Math.PI/2]];
+  let best=base,bs=-1e9;
+  for(const r of rots){
+    const cand=new THREE.Quaternion().setFromEuler(new E(r[0],r[1],r[2])).multiply(base);
+    hb.quaternion.copy(cand.clone().multiply(q0));
+    const d=bodyDirs();if(!d)continue;
+    const sc=d.up.dot(refUp)+.7*d.fwd.dot(refFwd);
+    if(sc>bs+1e-3){bs=sc;best=cand;}
+  }
+  hb.quaternion.copy(saved);model.updateMatrixWorld(true);
+  return best;
+}
+/* ---- BVH (CMU and similar mocap): name the bones, then re-aim each one onto this character ---- */
+const FINGER_RX=/(thumb|index|mid|ring|pinky|pink|finger)/i;
+function sideOf(n){
+  if(/^left/i.test(n)||/^l(?=[A-Z_.\-:])/.test(n)||/[_.\-:](l|left)$/i.test(n))return 'Left';
+  if(/^right/i.test(n)||/^r(?=[A-Z_.\-:])/.test(n)||/[_.\-:](r|right)$/i.test(n))return 'Right';
+  return '';
+}
+function mapBvhSkeleton(bones){
+  const seenN=new Set(),info=bones.map(b=>{let d=0,p=b.parent;while(p&&p.isBone){d++;p=p.parent;}const c=b.name.replace(/^mixamorig:?/i,'');return {n:b.name,c,d,side:sideOf(c)};}).filter(i=>{if(seenN.has(i.n))return false;seenN.add(i.n);return true;});
+  const M={},root=info.find(i=>i.d===0);if(root)M[root.n]='Hips';
+  const spine=info.filter(i=>i.d>0&&!i.side&&/(spine|abdomen|chest|back|torso)/i.test(i.c)).sort((a,b)=>a.d-b.d);
+  const sp=spine.length>=3?['Spine','Spine1','Spine2']:spine.length===2?['Spine','Spine2']:['Spine1'];
+  if(spine.length){const pickIdx=spine.length>3?[0,Math.round((spine.length-1)/2),spine.length-1]:spine.map((_,k)=>k);
+    pickIdx.forEach((si,k)=>{M[spine[si].n]=sp[k];});}
+  const neck=info.filter(i=>i.d>0&&!i.side&&/neck/i.test(i.c)).sort((a,b)=>a.d-b.d)[0];if(neck)M[neck.n]='Neck';
+  const head=info.find(i=>/^head$/i.test(i.c));if(head)M[head.n]='Head';
+  ['Left','Right'].forEach(S=>{
+    let arm=info.filter(i=>i.side===S&&/(collar|clav|shoulder|shldr|arm|elbow|hand|wrist)/i.test(i.c)&&!FINGER_RX.test(i.c)&&!/joint$/i.test(i.c)).sort((a,b)=>a.d-b.d);
+    const hi=arm.findIndex(i=>/(hand|wrist)/i.test(i.c));if(hi>=0)arm=arm.slice(0,hi+1);
+    if(arm.length>=4){const a=arm.slice(-4);['Shoulder','Arm','ForeArm','Hand'].forEach((m,k)=>M[a[k].n]=S+m);}
+    else if(arm.length===3){['Arm','ForeArm','Hand'].forEach((m,k)=>M[arm[k].n]=S+m);}
+    const leg=info.filter(i=>i.side===S&&/(thigh|upleg|leg|shin|calf|foot|ankle|toe|hip)/i.test(i.c)&&!/(buttock|joint$)/i.test(i.c)).sort((a,b)=>a.d-b.d);
+    if(leg.length>=4)['UpLeg','Leg','Foot','ToeBase'].forEach((m,k)=>M[leg[k].n]=S+m);
+    else if(leg.length===3)['UpLeg','Leg','Foot'].forEach((m,k)=>M[leg[k].n]=S+m);
+  });
+  return M;
+}
+/* Re-aim a clip from any humanoid skeleton onto this character. Each mapped bone's rotation away from its own rest pose is carried over in world space. */
+function retargetSkeleton(bones,clip,name){
+  const M=mapBvhSkeleton(bones),V=THREE.Vector3,Q=THREE.Quaternion;
+  const byTarget={};Object.keys(M).forEach(sn=>{byTarget[M[sn]]=sn;});
+  if(Object.keys(M).length<12||!byTarget.Hips||!restInfo||!tFrame)return null;
+  const rootBone=bones[0];let top=rootBone;while(top.parent)top=top.parent;top.updateMatrixWorld(true);
+  const P=n=>{const b=bones.find(x=>x.name===byTarget[n]);return b?b.getWorldPosition(new V()):null;};
+  const hip=P('Hips'),head=P('Head')||P('Neck'),lL=P('LeftUpLeg')||P('LeftArm'),rL=P('RightUpLeg')||P('RightArm');
+  if(!hip||!head||!lL||!rL)return null;
+  const up=head.clone().sub(hip).normalize(),left=lL.clone().sub(rL);left.sub(up.clone().multiplyScalar(left.dot(up))).normalize();
+  const fwd=new V().crossVectors(left,up).normalize();
+  const mk=(a,b,c)=>new THREE.Matrix4().makeBasis(a,b,c);
+  const A=new Q().setFromRotationMatrix(mk(tFrame.left,tFrame.up,tFrame.fwd).multiply(mk(left,up,fwd).transpose())),Ai=A.clone().invert();
+  const tracks={};clip.tracks.forEach(t=>{if(!/\.quaternion$/.test(t.name))return;let n=t.name.slice(0,-11);const m=n.match(/^\.bones\[(.+)\]$/);if(m)n=m[1];tracks[n]=t;tracks[normName(n)]=t;});
+  const list=Object.values(tracks);if(!list.length)return null;
+  const any=list.reduce((a,b)=>b.times.length>a.times.length?b:a),times=Array.from(any.times),nT=times.length;
+  /* tracks can have different keyframe times: resample every track onto the densest one */
+  const resampled=new Map();
+  const sampled=tr=>{if(resampled.has(tr))return resampled.get(tr);
+    let arr;if(tr.times.length===nT&&tr.times[0]===times[0]&&tr.times[nT-1]===times[nT-1])arr=tr.values;
+    else{arr=new Float32Array(nT*4);const it=tr.createInterpolant();for(let f=0;f<nT;f++){const r=it.evaluate(times[f]);arr[f*4]=r[0];arr[f*4+1]=r[1];arr[f*4+2]=r[2];arr[f*4+3]=r[3];}}
+    resampled.set(tr,arr);return arr;};
+  const srcIdx=new Map(bones.map((b,i)=>[b,i]));
+  const parentIdx=bones.map(b=>b.parent&&b.parent.isBone?srcIdx.get(b.parent):-1);
+  const ancQ=bones.map(b=>b.parent&&!b.parent.isBone?b.parent.getWorldQuaternion(new Q()):new Q());
+  const seenA=new Set(),animated=bones.map(b=>{const k=normName(b.name);if(seenA.has(k))return false;seenA.add(k);return true;});
+  const restL=bones.map(b=>b.quaternion.clone()),Rs=[];
+  bones.forEach((b,i)=>{Rs[i]=(parentIdx[i]>=0?Rs[parentIdx[i]].clone():ancQ[i].clone()).multiply(restL[i]);});
+  const RsI=Rs.map(q=>q.clone().invert());
+  const tNames={};Object.keys(byTarget).forEach(mn=>{const a=boneMap['mixamorig'+mn];if(a&&restInfo[a])tNames[mn]=a;});
+  const out={};Object.keys(tNames).forEach(mn=>out[mn]=new Float32Array(nT*4));
+  const W=bones.map(()=>new Q()),tmp=new Q(),mapT={};Object.keys(tNames).forEach(mn=>{mapT[tNames[mn]]=mn;});
+  for(let f=0;f<nT;f++){
+    for(let i=0;i<bones.length;i++){
+      const tr=animated[i]?(tracks[bones[i].name]||tracks[normName(bones[i].name)]):null;
+      if(tr){const v=sampled(tr);tmp.set(v[f*4],v[f*4+1],v[f*4+2],v[f*4+3]);}else tmp.copy(restL[i]);
+      W[i].copy(parentIdx[i]>=0?W[parentIdx[i]]:ancQ[i]).multiply(tmp);
+    }
+    const cache={};
+    const worldT=an=>{
+      if(cache[an])return cache[an];const r=restInfo[an],mn=mapT[an];let w;
+      if(mn){const i=srcIdx.get(bones.find(x=>x.name===byTarget[mn])),D=W[i].clone().multiply(RsI[i]);w=A.clone().multiply(D).multiply(Ai).multiply(r.w);}
+      else w=(r.parent?worldT(r.parent):r.baseQ).clone().multiply(r.q);
+      return cache[an]=w;
+    };
+    Object.keys(tNames).forEach(mn=>{
+      const an=tNames[mn],r=restInfo[an],pw=r.parent?worldT(r.parent):r.baseQ;
+      const l=pw.clone().invert().multiply(worldT(an));out[mn][f*4]=l.x;out[mn][f*4+1]=l.y;out[mn][f*4+2]=l.z;out[mn][f*4+3]=l.w;
+    });
+  }
+  /* Pose the character with frame 0, see where it stands and faces in the scene, and turn the hips so it stands upright facing the camera. */
+  const saved={};Object.keys(restInfo).forEach(n=>{const o=model.getObjectByName(n);if(o){saved[n]=o.quaternion.clone();o.quaternion.copy(restInfo[n].q);}});
+  Object.keys(tNames).forEach(mn=>{const o=model.getObjectByName(tNames[mn]),a=out[mn];o.quaternion.set(a[0],a[1],a[2],a[3]);});
+  model.updateMatrixWorld(true);
+  const wpos=n=>{const o=bone(n);return o?o.getWorldPosition(new V()):null;};
+  const pH=wpos('Hips'),pHd=wpos('Head'),pL=wpos('LeftUpLeg'),pR=wpos('RightUpLeg');
+  Object.keys(saved).forEach(n=>model.getObjectByName(n).quaternion.copy(saved[n]));model.updateMatrixWorld(true);
+  if(pH&&pHd&&pL&&pR){
+    const u=pHd.clone().sub(pH).normalize(),l=pL.clone().sub(pR);l.sub(u.clone().multiplyScalar(l.dot(u)));
+    if(l.length()>1e-6){l.normalize();const fa=new V().crossVectors(l,u).normalize();
+      const Cx=new Q().setFromRotationMatrix(mk(l,u,fa).transpose()),B=restInfo[tNames.Hips].baseQ,H=B.clone().invert().multiply(Cx).multiply(B),hq=new Q(),ho=out.Hips;
+      for(let f=0;f<nT;f++){hq.set(ho[f*4],ho[f*4+1],ho[f*4+2],ho[f*4+3]).premultiply(H);ho[f*4]=hq.x;ho[f*4+1]=hq.y;ho[f*4+2]=hq.z;ho[f*4+3]=hq.w;}
+    }
+  }
+  const trk=Object.keys(tNames).map(mn=>new THREE.QuaternionKeyframeTrack(tNames[mn]+'.quaternion',times,Array.from(out[mn])));
+  return new THREE.AnimationClip(name||clip.name||'clip',clip.duration,trk);
+}
+const retargetBvh=(res,name)=>retargetSkeleton(res.skeleton.bones,res.clip,name);
+/* Make a clip fit the loaded skeleton: match bone names, drop scale/extra translation, tame root drift. */
+function prepareClip(clip,opts){
+  const tracks=[];
+  clip.tracks.forEach(tr=>{
+    const dot=tr.name.lastIndexOf('.');if(dot<0)return;
+    const node=normName(tr.name.slice(0,dot)),prop=tr.name.slice(dot+1);
+    const actual=boneMap[node]||boneMap['mixamorig'+node];
+    if(!actual)return;
+    if(prop==='scale')return;
+    const isHips=/Hips$/.test(normName(actual));
+    if(prop==='position'){
+      if(!isHips||!opts.keepRoot)return;
+      const v=tr.values.slice(),n=v.length/3,mean=[0,0,0],am=[0,0,0];
+      for(let i=0;i<n;i++)for(let k=0;k<3;k++){mean[k]+=v[i*3+k]/n;am[k]+=Math.abs(v[i*3+k])/n;}
+      const vert=am.indexOf(Math.max(...am));
+      for(let i=0;i<n;i++)for(let k=0;k<3;k++)if(k!==vert)v[i*3+k]=mean[k]+(v[i*3+k]-mean[k])*.25;
+      tracks.push(new THREE.VectorKeyframeTrack(actual+'.position',Array.from(tr.times),Array.from(v)));
+      return;
+    }
+    const t=tr.clone();t.name=actual+'.'+prop;
+    if(isHips&&prop==='quaternion'&&opts.hipsFix){
+      const q=new THREE.Quaternion(),v=t.values;
+      for(let i=0;i<v.length;i+=4){q.set(v[i],v[i+1],v[i+2],v[i+3]).premultiply(opts.hipsFix);v[i]=q.x;v[i+1]=q.y;v[i+2]=q.z;v[i+3]=q.w;}
+    }
+    tracks.push(t);
+  });
+  return new THREE.AnimationClip(clip.name||'clip',clip.duration,tracks);
+}
+/* How much the body moves in a window of the clip (mean angular speed, summed over bones). */
+function motionAmount(clip,start,dur){
+  let tot=0;
+  clip.tracks.forEach(tr=>{
+    if(!/\.quaternion$/.test(tr.name))return;
+    const n=tr.times.length;let prev=-1;
+    for(let i=0;i<n;i++){
+      const t=tr.times[i];if(t<start||t>start+dur){prev=-1;continue;}
+      if(prev>=0){const a=prev*4,b=i*4,d=Math.abs(tr.values[a]*tr.values[b]+tr.values[a+1]*tr.values[b+1]+tr.values[a+2]*tr.values[b+2]+tr.values[a+3]*tr.values[b+3]);
+        tot+=2*Math.acos(Math.min(1,d));}
+      prev=i;
+    }
+  });
+  return tot/dur;
+}
+/* Rough guess of the clip's own tempo from the rhythm of its motion (user can correct it). */
+function estimateNativeBpm(clip){
+  const fps=60,n=Math.floor(clip.duration*fps);if(n<fps*3)return 100;
+  const e=new Float32Array(n);
+  clip.tracks.forEach(tr=>{
+    if(!/\.quaternion$/.test(tr.name))return;
+    const m=tr.times.length,rate=(m-1)/Math.max(1e-6,tr.times[m-1]-tr.times[0]);
+    let pi=0;
+    for(let k=1;k<n;k++){const i=Math.min(m-1,Math.round(k/fps*rate));if(i===pi)continue;
+      const a=pi*4,b=i*4,d=Math.abs(tr.values[a]*tr.values[b]+tr.values[a+1]*tr.values[b+1]+tr.values[a+2]*tr.values[b+2]+tr.values[a+3]*tr.values[b+3]);
+      e[k]+=2*Math.acos(Math.min(1,d));pi=i;}
+  });
+  let mean=0;for(let i=0;i<n;i++)mean+=e[i]/n;for(let i=0;i<n;i++)e[i]-=mean;
+  let best=100,bs=-1e9;
+  for(let bpm=60;bpm<=180;bpm+=1){
+    const lag=60/bpm*fps;let s=0,c=0;
+    for(const mult of [1,2]){const L=Math.round(lag*mult);for(let i=L;i<n;i++){s+=e[i]*e[i-L];c++;}}
+    s/=Math.max(1,c);
+    s*=Math.exp(-.5*Math.pow(Math.log2(bpm/110)/.55,2));
+    if(s>bs){bs=s;best=bpm;}
+  }
+  return best;
+}
+/* Different exporters put the hips in a different parent frame; align the clip's hips to ours using both rest poses. */
+function hipsFixFrom(root){
+  if(!root||!modelParentQ)return null;
+  let h=null;root.traverse(o=>{if(!h&&/Hips$/.test(normName(o.name)))h=o;});
+  if(!h||!h.parent)return null;
+  root.updateMatrixWorld(true);
+  const pc=h.parent.getWorldQuaternion(new THREE.Quaternion());
+  return modelParentQ.clone().invert().multiply(pc);
+}
+function addClip(raw,name,native,bundled,hipsFix){
+  const clip=prepareClip(raw,{keepRoot:bundled,hipsFix:hipsFix||null});
+  if(!clip.tracks.length)return false;
+  native=native||estimateNativeBpm(clip);
+  const entry={name,clip,clip2:clip.clone(),dur:clip.duration,native,bundled,acts:[]};
+  entry.acts=[mixer.clipAction(entry.clip),mixer.clipAction(entry.clip2)];
+  entry.acts.forEach(a=>{a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;a.weight=0;a.play();});
+  S.clips.push(entry);return true;
+}
+function buildSteps(){
+  const steps=[];
+  S.clips.forEach((c,ci)=>{
+    const beat=60/c.native;
+    let counts=8;
+    if(c.dur<8*beat)counts=Math.max(4,Math.floor(c.dur/beat/4)*4);
+    const len=counts*beat;
+    /* a step may start on any second beat of the clip, so the choreographer can enter the clip where its pose matches the previous step */
+    let hop=2*beat;while((c.dur-len)/hop>40)hop*=2;
+    const n=Math.max(1,Math.floor((c.dur-len)/hop+1e-6)+1);
+    for(let i=0;i<n;i++){
+      const start=n===1?0:Math.min(i*hop,Math.max(0,c.dur-len));
+      steps.push({clip:c,name:`${c.name} · ${start.toFixed(1)} s`,counts,start,native:c.native,bpm:[c.native*.78,c.native*1.3],
+        motion:motionAmount(c.clip,start,Math.min(len,c.dur-start)),energy:2});
+    }
+  });
+  const order=steps.map((s,i)=>i).sort((a,b)=>steps[a].motion-steps[b].motion);
+  order.forEach((si,rank)=>{steps[si].energy=1+Math.min(2,Math.floor(rank*3/steps.length));
+    steps[si].desc=`Real motion-capture segment (${steps[si].counts} counts) from “${steps[si].clip.name}”, rated ${ENERGY_LABEL[steps[si].energy]} by how much the body moves.`;});
+  S.steps=steps;
+}
+function renderLibrary(){
+  const lib=$('lib');lib.innerHTML='';
+  S.clips.forEach((c,i)=>{
+    const d=document.createElement('div');d.className='libr';
+    const parts=S.steps.filter(s=>s.clip===c).length;
+    d.innerHTML=`<div class="t"><span title="${esc(c.name)}">${esc(c.name)}</span>${c.bundled?'':'<button data-rm="'+i+'">Remove</button>'}</div>`+
+     `<div class="m">clip tempo <input type="number" min="50" max="200" step="1" value="${c.native}" data-bpm="${i}"> BPM · ${parts} part${parts===1?'':'s'} · ${c.dur.toFixed(1)} s</div>`;
+    lib.appendChild(d);
+  });
+  lib.querySelectorAll('[data-bpm]').forEach(el=>el.addEventListener('change',()=>{
+    S.clips[+el.dataset.bpm].native=clamp(+el.value||100,50,200);rebuildAll();}));
+  lib.querySelectorAll('[data-rm]').forEach(el=>el.addEventListener('click',()=>{
+    const c=S.clips.splice(+el.dataset.rm,1)[0];c.acts.forEach(a=>{a.stop();mixer.uncacheAction(a.getClip(),model);});rebuildAll();}));
+}
+function rebuildAll(){buildSteps();renderLibrary();if(S.song)regen();}
+
+async function loadCharacter(){
+  const bin=atob(window.MICHELLE_GLB_B64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  const gltf=await new Promise((res,rej)=>gltfLoader.parse(bytes.buffer,'',res,rej));
+  model=gltf.scene;
+  model.traverse(o=>{if(o.isMesh||o.isSkinnedMesh){o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;}});
+  const holder=new THREE.Group();holder.add(model);scene.add(holder);
+  holder.updateMatrixWorld(true);
+  /* skeleton is already in metres via the model's own 0.01 scale; stand the lowest bone on the floor */
+  let minY=1e9;const wp=new THREE.Vector3();
+  model.traverse(o=>{if(o.isBone){o.getWorldPosition(wp);minY=Math.min(minY,wp.y);}});
+  holder.position.y=-minY;
+  indexBones();mixer=new THREE.AnimationMixer(model);
+  const samba=gltf.animations.find(a=>a.name==='SambaDance')||gltf.animations[0];
+  addClip(samba,'Samba Dancing (Mixamo mocap)',null,true);
+  buildSteps();renderLibrary();
+}
+
+/* ---------------- Demo song (original, synthesized) ---------------- */
+const DEMO_CFG=[{k:.7,h:1},{k:1,s:1,h:1,b:1},{k:1,s:1,h:1,b:1},{k:1,s:1,h:1,b:1},{roll:1},{k:1,s:1,h:1,b:1,l:1},{k:1,s:1,h:1,b:1,l:1},{k:.7,h:1}];
+async function renderDemo(bpm){
+  const sr=44100,spb=60/bpm,beats=64,total=beats*spb;
+  const oc=new OfflineAudioContext(1,Math.ceil((total+1.2)*sr),sr);
+  const comp=oc.createDynamicsCompressor();comp.connect(oc.destination);
+  const out=oc.createGain();out.gain.value=.8;out.connect(comp);
+  const nbuf=oc.createBuffer(1,sr,sr),nd=nbuf.getChannelData(0);for(let i=0;i<sr;i++)nd[i]=Math.random()*2-1;
+  const kick=(t,v)=>{const o=oc.createOscillator(),g=oc.createGain();o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(42,t+.14);
+    g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.34);o.connect(g).connect(out);o.start(t);o.stop(t+.36);};
+  const noise=(t,len,hp,v)=>{const s=oc.createBufferSource();s.buffer=nbuf;const f=oc.createBiquadFilter();f.type='highpass';f.frequency.value=hp;
+    const g=oc.createGain();g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+len);s.connect(f).connect(g).connect(out);s.start(t);s.stop(t+len+.02);};
+  const tone=(t,len,fr,type,v,lp,atk)=>{const o=oc.createOscillator(),f=oc.createBiquadFilter(),g=oc.createGain();o.type=type;o.frequency.value=fr;f.type='lowpass';f.frequency.value=lp;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+atk);g.gain.setValueAtTime(v,Math.max(t+atk,t+len-.12));g.gain.linearRampToValueAtTime(0,t+len);
+    o.connect(f).connect(g).connect(out);o.start(t);o.stop(t+len+.02);};
+  const chords=[[220,261.63,329.63],[174.61,220,261.63],[261.63,329.63,392],[196,246.94,293.66]],roots=[55,43.65,65.41,49];
+  DEMO_CFG.forEach((c,b)=>{
+    const t0=b*8*spb,ch=chords[b%4],root=roots[b%4];
+    ch.forEach(f=>tone(t0,8*spb,f,'triangle',.05,2200,.4));
+    for(let j=0;j<8;j++){
+      const tb=t0+j*spb;
+      if(c.k)kick(tb,c.k);
+      if(c.s&&j%2===1)noise(tb,.16,1800,.35);
+      if(c.h){noise(tb,.04,7000,.12);noise(tb+spb/2,.03,7000,.07);}
+      if(c.b){tone(tb,spb*.45,root,'sawtooth',.2,500,.005);tone(tb+spb*.5,spb*.3,root*2,'sawtooth',.12,600,.005);}
+      if(c.l){for(let q=0;q<2;q++)tone(tb+q*spb/2,spb*.4,ch[(j*2+q)%3]*2,'square',.05,3000,.005);}
+    }
+    if(c.roll){for(let q=0;q<8;q++)noise(t0+6*spb+q*spb/4,.1,2000,.1+q*.03);}
+  });
+  return oc.startRendering();
+}
+
+/* ---------------- Song analysis: everything below is derived from the audio itself ---------------- */
+const smooth5=(a)=>{const n=a.length,o=new Float32Array(n);for(let i=0;i<n;i++){let s=0,w=0;for(let k=-2;k<=2;k++){const j=i+k;if(j<0||j>=n)continue;const c=3-Math.abs(k);s+=a[j]*c;w+=c;}o[i]=s/w;}return o;};
+/* Frame-level features at 200 fps: loudness in three bands and an onset-strength curve. */
+function featurize(buf){
+  const sr=buf.sampleRate,hop=Math.max(1,Math.floor(sr/200)),fps=sr/hop,n=Math.floor(buf.length/hop);
+  const d0=buf.getChannelData(0),d1=buf.numberOfChannels>1?buf.getChannelData(1):d0;
+  const a1=1-Math.exp(-2*Math.PI*200/sr),a2=1-Math.exp(-2*Math.PI*2000/sr);
+  let l1=0,l2=0;
+  const low=new Float32Array(n),mid=new Float32Array(n),high=new Float32Array(n),rms=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    let sl=0,sm=0,sh=0;const a=i*hop;
+    for(let j=0;j<hop;j++){const x=(d0[a+j]+d1[a+j])*.5;l1+=a1*(x-l1);l2+=a2*(x-l2);const lo=l1,mi=l2-l1,hi=x-l2;sl+=lo*lo;sm+=mi*mi;sh+=hi*hi;}
+    low[i]=Math.sqrt(sl/hop);mid[i]=Math.sqrt(sm/hop);high[i]=Math.sqrt(sh/hop);rms[i]=Math.sqrt((sl+sm+sh)/hop);
+  }
+  const os=new Float32Array(n);let p0=0,p1=0,p2=0;
+  for(let i=0;i<n;i++){
+    const c0=Math.log(1+300*low[i]),c1=Math.log(1+300*mid[i]),c2=Math.log(1+300*high[i]);
+    os[i]=1.2*Math.max(0,c0-p0)+Math.max(0,c1-p1)+.8*Math.max(0,c2-p2);p0=c0;p1=c1;p2=c2;
+  }
+  const pre=new Float64Array(n+1);for(let i=0;i<n;i++)pre[i+1]=pre[i]+os[i];
+  const w=100,o1=new Float32Array(n);
+  for(let i=0;i<n;i++){const a=Math.max(0,i-w),z=Math.min(n,i+w);o1[i]=Math.max(0,os[i]-(pre[z]-pre[a])/(z-a));}
+  return {fps,n,low,mid,high,rms,o2:smooth5(o1),dur:buf.duration};
+}
+/* Global tempo: autocorrelation of onsets (with a mild everyday-tempo prior), then a fine comb search. */
+function estimateTempo(f){
+  const {o2,fps,n}=f,N=Math.min(n,Math.floor(fps*240));
+  const minLag=Math.floor(fps*60/200),maxLag=Math.ceil(fps*60/55),ac=new Float32Array(maxLag+3);
+  for(let lag=minLag-1;lag<=maxLag+1;lag++){let s=0;for(let i=lag;i<N;i++)s+=o2[i]*o2[i-lag];ac[lag]=s/Math.max(1,N-lag);}
+  let bestLag=minLag,best=-1;
+  for(let lag=minLag;lag<=maxLag;lag++){const bpm=60*fps/lag,sc=ac[lag]*Math.exp(-.5*Math.pow(Math.log2(bpm/115)/.6,2));if(sc>best){best=sc;bestLag=lag;}}
+  const rough=60*fps/bestLag;let bb=rough,bs=-1;
+  for(let bpm=rough-2.5;bpm<=rough+2.5;bpm+=.05){
+    const w=2*Math.PI*bpm/60/fps;let re=0,im=0;
+    for(let i=0;i<N;i++){const v=o2[i];if(v>0){re+=v*Math.cos(w*i);im+=v*Math.sin(w*i);}}
+    const m=re*re+im*im;if(m>bs){bs=m;bb=bpm;}
+  }
+  return Math.round(bb*20)/20;
+}
+/* Beat tracking by dynamic programming (follows tempo drift and phase jumps), then light smoothing. */
+function trackBeats(f,bpm){
+  const {o2,fps,n}=f,T=fps*60/bpm;
+  let m=0,sd=0;for(let i=0;i<n;i++)m+=o2[i];m/=n;for(let i=0;i<n;i++)sd+=(o2[i]-m)*(o2[i]-m);sd=Math.sqrt(sd/n)||1;
+  const lo=Math.max(1,Math.round(T/2)),hi=Math.round(T*2);
+  if(n*(hi-lo)>8e7)return null;
+  const pen=new Float64Array(hi+1);for(let d=lo;d<=hi;d++)pen[d]=60*Math.pow(Math.log(d/T),2);
+  const sc=new Float64Array(n),prev=new Int32Array(n).fill(-1);
+  let top=0,topI=0;
+  for(let t=0;t<n;t++){
+    let best=0,bp=-1;
+    for(let d=lo;d<=hi&&t-d>=0;d++){const v=sc[t-d]-pen[d];if(v>best){best=v;bp=t-d;}}
+    sc[t]=o2[t]/sd+best;prev[t]=bp;if(sc[t]>top){top=sc[t];topI=t;}
+  }
+  const idx=[];for(let t=topI;t>=0;t=prev[t]){idx.push(t);if(prev[t]<0)break;}
+  idx.reverse();
+  if(idx.length<12)return null;
+  const raw=idx.map(i=>i/fps),sm=raw.map((_,i)=>{const a=Math.max(0,i-3),z=Math.min(raw.length-1,i+3);
+    let sx=0,sy=0,sxx=0,sxy=0,c=0;for(let j=a;j<=z;j++){sx+=j;sy+=raw[j];sxx+=j*j;sxy+=j*raw[j];c++;}
+    const den=c*sxx-sx*sx;return den?((sy-(c*sxy-sx*sy)/den*sx)/c+(c*sxy-sx*sy)/den*i):raw[i];});
+  return sm;
+}
+/* A uniform grid at bpm whose phase best matches the onsets. */
+function uniformBeats(f,bpm,from){
+  const {o2,fps,n}=f,T=fps*60/bpm;let bo=0,bs=-1;
+  for(let o=0;o<T;o+=.5){let s=0;for(let k=o;k<n;k+=T)s+=o2[Math.round(k)]||0;if(s>bs){bs=s;bo=o;}}
+  const out=[];for(let t=bo/fps+(from||0);t<=f.dur+60/bpm;t+=60/bpm)out.push(t);return out;
+}
+/* Beat times for the whole song: tracked beats, extended to the end; a steady song snaps to a clean grid. */
+function estimateBeats(f,bpm){
+  const tb=trackBeats(f,bpm);
+  if(!tb)return {beats:uniformBeats(f,bpm),mode:'steady'};
+  const n=tb.length,mx=(n-1)/2,my=tb.reduce((a,b)=>a+b,0)/n;let sxx=0,sxy=0;
+  tb.forEach((y,i)=>{sxx+=(i-mx)*(i-mx);sxy+=(i-mx)*(y-my);});
+  const slope=sxy/sxx,icpt=my-slope*mx;let mxr=0;tb.forEach((y,i)=>{mxr=Math.max(mxr,Math.abs(y-(icpt+slope*i)));});
+  const per=Math.abs(slope);
+  if(mxr<.04||per<.2||per>1.6){const out=[];for(let t=Math.max(0,tb[0]);t<=f.dur+per;t+=per)out.push(t);return {beats:out,mode:'steady'};}
+  const out=tb.slice(),last=out[n-1],lp=Math.max(.25,out[n-1]-out[n-2]);
+  for(let t=last+lp;t<=f.dur+lp;t+=lp)out.push(t);
+  return {beats:out,mode:'varies'};
+}
+/* Which of 4 consecutive beats is the "1": the one that carries the most onset strength. */
+function chooseDown(f,beats){
+  const sc=[0,0,0,0];
+  beats.forEach((t,i)=>{const c=Math.round(t*f.fps);let m=0;for(let k=-4;k<=4;k++)m=Math.max(m,f.o2[c+k]||0);sc[i%4]+=m;});
+  let b=0;for(let k=1;k<4;k++)if(sc[k]>sc[b])b=k;return b;
+}
+/* Beat clock helpers: beats are indexed from the "1" and can drift; time and beat map piecewise-linearly. */
+function beatAtTime(s,t){
+  const b=s.beats,n=b.length;if(n<2)return t*s.bpm/60;
+  if(t<=b[0])return (t-b[0])/(b[1]-b[0]);
+  if(t>=b[n-1])return (n-1)+(t-b[n-1])/(b[n-1]-b[n-2]);
+  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(b[m]<=t)lo=m;else hi=m;}
+  return lo+(t-b[lo])/(b[lo+1]-b[lo]);
+}
+function timeOfBeat(s,x){
+  const b=s.beats,n=b.length;if(n<2)return x*60/s.bpm;
+  if(x<=0)return b[0]+x*(b[1]-b[0]);
+  if(x>=n-1)return b[n-1]+(x-(n-1))*(b[n-1]-b[n-2]);
+  const i=Math.floor(x);return b[i]+(x-i)*(b[i+1]-b[i]);
+}
+function medianBpm(beats){const d=[];for(let i=1;i<beats.length;i++)d.push(beats[i]-beats[i-1]);d.sort((a,b)=>a-b);return d.length?Math.round(600/d[d.length>>1])/10:120;}
+function applyBeats(song,all,down){
+  song.beatsAll=all;song.down=down;song.beats=all.slice(down);song.bpm=medianBpm(song.beats);
+}
+/* Per-section (8 counts) description: loudness, onset activity, tone balance; sections that stand out (accents) and sections that repeat. */
+function computeBlocks(song){
+  const f=song.feat,B=song.beats,nb=Math.max(1,Math.min(240,Math.floor((B.length-1)/8)));
+  const mean=(arr,a,z)=>{let s=0;for(let i=a;i<z;i++)s+=arr[i];return z>a?s/(z-a):0;};
+  const raw=[];
+  for(let b=0;b<nb;b++){
+    const a=clamp(Math.floor(B[8*b]*f.fps),0,f.n-1),z=clamp(Math.floor(B[8*b+8]*f.fps),a+1,f.n);
+    raw.push([Math.log(1e-4+mean(f.low,a,z)),Math.log(1e-4+mean(f.mid,a,z)),Math.log(1e-4+mean(f.high,a,z)),mean(f.o2,a,z),Math.log(1e-4+mean(f.rms,a,z))]);
+  }
+  const D=5,mu=new Array(D).fill(0),sd=new Array(D).fill(0);
+  raw.forEach(r=>r.forEach((v,k)=>mu[k]+=v/nb));raw.forEach(r=>r.forEach((v,k)=>sd[k]+=(v-mu[k])*(v-mu[k])/nb));
+  for(let k=0;k<D;k++)sd[k]=Math.sqrt(sd[k])||1;
+  const F=raw.map(r=>r.map((v,k)=>(v-mu[k])/sd[k]));
+  const score=F.map(v=>.6*v[4]+.4*v[3]);
+  const order=score.map((s,i)=>i).sort((a,b)=>score[a]-score[b]),energy=new Array(nb).fill(2);
+  order.forEach((bi,rank)=>{energy[bi]=1+Math.min(2,Math.floor(rank*3/nb));});
+  const dist=(a,b)=>{let s=0;for(let k=0;k<4;k++)s+=(F[a][k]-F[b][k])*(F[a][k]-F[b][k]);return Math.sqrt(s);};
+  /* accents: the section whose sound differs most from the two before it (a drop, build or new part) */
+  const nov=F.map((_,b)=>{if(b<2)return 0;let s=0;for(let k=0;k<4;k++){const r=(F[b-1][k]+F[b-2][k])/2,d=F[b][k]-r;s+=d*d;}return Math.sqrt(s);});
+  const sortedNov=nov.slice(2).sort((a,b)=>a-b),thrN=sortedNov.length?sortedNov[Math.floor(sortedNov.length*.72)]:1e9;
+  const accent=nov.map((v,b)=>b>=2&&v>=thrN&&v>=(nov[b-1]||0)&&v>=(nov[b+1]||0));
+  /* repeats: a section that sounds almost the same as one 4, 8 or 16 sections earlier */
+  const lags=[4,8,16],pool=[];
+  for(let b=4;b<nb;b++)for(const L of lags)if(b-L>=0)pool.push(dist(b,b-L));
+  pool.sort((a,b)=>a-b);const thrR=pool.length?pool[Math.floor(pool.length*.22)]:0;
+  const repeat=new Array(nb).fill(null);
+  for(let b=4;b<nb;b++){let bl=null,bd=1e9;for(const L of lags)if(b-L>=0){const d=dist(b,b-L);if(d<bd){bd=d;bl=L;}}
+    if(bl&&bd<=thrR&&!accent[b])repeat[b]=b-bl;}
+  song.blocks=[];
+  for(let b=0;b<nb;b++)song.blocks.push({energy:energy[b],accent:accent[b],repeat:repeat[b],bpm:480/(B[8*b+8]-B[8*b]),score:score[b]});
+  song.blockEnergy=energy;
+}
+async function analyzeSong(buf){
+  const f=featurize(buf);
+  await new Promise(r=>setTimeout(r,0));
+  const bpm=estimateTempo(f);await new Promise(r=>setTimeout(r,0));
+  const est=estimateBeats(f,bpm),down=chooseDown(f,est.beats.slice(0,Math.min(est.beats.length,400)));
+  return {feat:f,all:est.beats,down,mode:est.mode};
+}
+
+/* ---------------- Choreography, audio, UI ---------------- */
+function ensureCtx(){if(!S.ctx){S.ctx=new (window.AudioContext||window.webkitAudioContext)();S.ctx.onstatechange=updatePlayBtn;}return S.ctx;}
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+/* Pose fingerprints so the choreographer can pick the next step whose first pose is close to where the last one ended. */
+const POSE_BONES=['Hips','Spine','Spine2','Neck','LeftArm','LeftForeArm','RightArm','RightForeArm','LeftUpLeg','LeftLeg','RightUpLeg','RightLeg'];
+function clipPose(c,t){
+  if(!c.itp){c.itp={};c.clip.tracks.forEach(tr=>{if(/\.quaternion$/.test(tr.name))c.itp[tr.name.slice(0,-11)]=tr.createInterpolant();});}
+  return POSE_BONES.map(n=>{const a=boneMap['mixamorig'+n],it=a&&c.itp[a];if(!it)return null;const r=it.evaluate(clamp(t,0,c.dur));return [r[0],r[1],r[2],r[3]];});
+}
+function poseDist(a,b){
+  let s=0,n=0;
+  for(let i=0;i<a.length;i++){if(!a[i]||!b[i])continue;const w=i===0?2:1,d=Math.abs(a[i][0]*b[i][0]+a[i][1]*b[i][1]+a[i][2]*b[i][2]+a[i][3]*b[i][3]);s+=w*2*Math.acos(Math.min(1,d));n+=w;}
+  return n?s/n:0;
+}
+const fadeFor=bpm=>clamp(.9*bpm/60,1,2.5);
+function chooseTm(st,bpm){
+  const r=bpm/st.native;
+  if(r>1.5)return .5;
+  if(r<.7&&st.start+16*60/st.native<=st.clip.dur-.05)return 2;
+  return 1;
+}
+function genSeq(){
+  const s=S.song,rng=mulberry(S.seed*7919+11),seq=[],hist=[],blocks=s.blocks,byBlock=[];let lastEnd=null;
+  const pool=S.steps,ms=pool.map(x=>x.motion).sort((a,b)=>a-b),mrank=x=>{let k=0;while(k<ms.length&&ms[k]<x.motion)k++;return ms.length>1?k/(ms.length-1):.5;};
+  const pick=(bl,only4)=>{const c=pool.filter(x=>!only4||x.counts===4),list=c.length?c:pool;let best=null,bs=-1e9;
+    const want=bl.accent?3:bl.energy;
+    for(const x of list){
+      const tm=chooseTm(x,bl.bpm),rate=bl.bpm*tm/x.native;
+      let sc=-Math.abs(x.energy-want)*1.6-1.4*Math.abs(Math.log2(rate))+rng()*.7-(hist.slice(-2).includes(x)?2.2:0)-(hist.slice(-3).some(h=>h.clip===x.clip&&Math.abs(h.start-x.start)<.75*x.counts*60/x.native)?1.2:0);
+      if(bl.accent)sc+=1.8*mrank(x);else if(bl.energy===1)sc-=.9*mrank(x);
+      if(lastEnd){if(!x.sp)x.sp=clipPose(x.clip,x.start);sc-=7*poseDist(lastEnd,x.sp);}
+      if(sc>bs){bs=sc;best=x;}}return best;};
+  blocks.forEach((bl,b)=>{
+    const items=[];
+    const push=(st,start,counts,note)=>{hist.push(st);const tm=chooseTm(st,bl.bpm),rate=bl.bpm*tm/st.native;
+      const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeFor(bl.bpm),
+        reason:note||`${bl.accent?'accent · ':''}${ENERGY_LABEL[bl.energy]} section · ${ENERGY_LABEL[st.energy]} motion · ${rate.toFixed(2)}× speed${tm!==1?' ('+(tm<1?'half':'double')+'-time)':''}`};
+      it.endPose=clipPose(st.clip,st.start+counts*tm*60/st.native);lastEnd=it.endPose;
+      seq.push(it);items.push(it);};
+    let canRepeat=bl.repeat!==null&&byBlock[bl.repeat]&&byBlock[bl.repeat].length;
+    if(canRepeat&&lastEnd){const f0=byBlock[bl.repeat][0];if(!f0.step.sp)f0.step.sp=clipPose(f0.step.clip,f0.step.start);canRepeat=poseDist(lastEnd,f0.step.sp)<.3;}
+    if(canRepeat){
+      byBlock[bl.repeat].forEach(o=>{const tm=chooseTm(o.step,bl.bpm);hist.push(o.step);
+        const it={step:o.step,start:o.start+(b-bl.repeat)*8,counts:o.counts,energy:bl.energy,tm,bpm:bl.bpm,accent:false,fade:fadeFor(bl.bpm),
+          reason:`repeats the music of section ${bl.repeat+1}, so the same step · ${(bl.bpm*tm/o.step.native).toFixed(2)}× speed`};it.endPose=clipPose(o.step.clip,o.step.start+o.counts*tm*60/o.step.native);lastEnd=it.endPose;seq.push(it);items.push(it);});
+    }else{
+      const x=pick(bl,false);
+      if(x.counts>=8)push(x,b*8,8);else{push(x,b*8,4);push(pick(bl,true),b*8+4,4);}
+    }
+    byBlock[b]=items;
+  });
+  seq.forEach((it,i)=>{it.i=i;});S.seq=seq;S.idx=-2;
+}
+const totalBeats=()=>S.song.blocks.length*8;
+function buildTimeline(){
+  const inn=$('tlin');inn.innerHTML='';
+  inn.style.minWidth=Math.max(100,totalBeats()*13)+'px';
+  S.seq.forEach(it=>{const d=document.createElement('div');d.className='seg e'+it.energy+(it.start%8===0?' blk':'')+(it.accent?' acc':'');
+    d.style.flex=it.counts+' 0 0';d.textContent=it.step.name.replace(/^.*· /,'')+' · '+it.step.clip.name.split(' ')[0];d.title=`${it.step.name} · ${it.counts} counts · ${it.reason}`;it.el=d;inn.appendChild(d);});
+  $('tlinfo').textContent=`${S.song.blocks.length} sections × 8 counts · teal bar = accent`;
+}
+function renderAnalysis(){
+  const s=S.song,c=[0,0,0],bl=s.blocks;bl.forEach(b=>c[b.energy-1]++);
+  const bp=bl.map(b=>b.bpm),mn=Math.min(...bp),mx=Math.max(...bp),acc=bl.filter(b=>b.accent).length,rep=bl.filter(b=>b.repeat!==null).length;
+  const stable=(mx-mn)/s.bpm<.03;
+  $('analysis').innerHTML=
+   `<b>Tempo</b><span>${s.bpm} BPM ${s.kind==='demo'?'(known)':'(estimated)'}</span>`+
+   `<b>Beat map</b><span>${s.kind==='demo'||stable?'steady':'varies '+mn.toFixed(0)+'–'+mx.toFixed(0)+' BPM, followed'}</span>`+
+   `<b>Time signature</b><span>4/4 (assumed)</span>`+
+   `<b>First “1”</b><span>${s.beats[0].toFixed(2)} s</span>`+
+   `<b>Sections</b><span>${bl.length} × 8 counts</span>`+
+   `<b>Energy mix</b><span>${c[0]} soft · ${c[1]} medium · ${c[2]} high</span>`+
+   `<b>Accents</b><span>${acc} (new part, drop or build)</span>`+
+   `<b>Repeats</b><span>${rep} sections reuse an earlier step</span>`;
+  $('songLabel').textContent=s.label;
+}
+function renderNext(idx){
+  const ol=$('next');ol.innerHTML='';const start=Math.max(0,idx);
+  for(let k=0;k<4&&start+k<S.seq.length;k++){const it=S.seq[start+k],li=document.createElement('li');
+    if(k===0&&idx>=0)li.className='now';
+    li.innerHTML=`${esc(it.step.name)} <small>${it.counts} counts · ${esc(it.reason)}</small>`;ol.appendChild(li);}
+}
+function regen(){genSeq();buildTimeline();renderAnalysis();renderNext(-1);}
+const cEl=$('counts');for(let i=1;i<=8;i++){const sp=document.createElement('span');sp.textContent=i;cEl.appendChild(sp);}
+
+function stopAudio(){if(S.src){try{S.src.onended=null;S.src.stop();}catch(_){}S.src=null;}}
+function startAudio(bufOff){
+  stopAudio();const ctx=ensureCtx(),s=S.song,src=ctx.createBufferSource();
+  src.buffer=s.buffer;if(s.loop){src.loop=true;src.loopStart=0;src.loopEnd=timeOfBeat(s,s.loopBeats);}
+  src.connect(ctx.destination);
+  src.onended=()=>{if(S.src===src){S.src=null;updatePlayBtn();}};
+  ctx.resume();S.t0=ctx.currentTime-bufOff;src.start(0,bufOff);S.src=src;S.started=true;updatePlayBtn();
+}
+function updatePlayBtn(){const run=S.ctx&&S.ctx.state==='running'&&S.src;$('play').textContent=run?'❚❚ Pause':(S.src?'▶ Resume':'▶ Play');}
+function currentBeat(){
+  const s=S.song,ctx=S.ctx;
+  if(!S.started||!S.src||!ctx)return null;
+  return beatAtTime(s,ctx.currentTime-(ctx.outputLatency||0)-S.t0);
+}
+function setStatus(t){$('status').textContent=t;}
+async function loadDemo(bpm){
+  setStatus('Rendering demo song…');
+  const buf=await renderDemo(bpm),spb=60/bpm,all=[];for(let i=0;i<=64;i++)all.push(i*spb);
+  S.song={kind:'demo',buffer:buf,feat:featurize(buf),loop:true,loopBeats:64,label:'Demo loop: an original 16-bar track synthesized in your browser. Its sections are analysed like any other song.'};
+  applyBeats(S.song,all,0);S.song.bpm=bpm;computeBlocks(S.song);
+  syncTempoUi();if(S.steps.length)regen();setStatus('Ready');
+}
+function syncTempoUi(){
+  const s=S.song,demo=s.kind==='demo',r=$('bpmRange');
+  r.min=demo?80:40;r.max=demo?150:240;r.value=s.bpm;$('bpmNum').value=s.bpm;
+  $('half').disabled=$('dbl').disabled=$('shift').disabled=demo;
+  $('srcDemo').classList.toggle('on',demo);
+}
+function rebeat(all,down){const s=S.song;applyBeats(s,all,down);computeBlocks(s);syncTempoUi();regen();}
+async function tempoChanged(bpm){
+  bpm=clamp(+bpm||120,40,240);const wasRunning=S.started&&S.src&&S.ctx.state==='running';
+  if(S.song.kind==='demo'){bpm=clamp(Math.round(bpm),80,150);stopAudio();await loadDemo(bpm);if(wasRunning)startAudio(0);}
+  else{const all=uniformBeats(S.song.feat,Math.round(bpm*10)/10);rebeat(all,chooseDown(S.song.feat,all.slice(0,400)));}
+}
+$('bpmRange').addEventListener('input',e=>{$('bpmNum').value=e.target.value;});
+$('bpmRange').addEventListener('change',e=>tempoChanged(e.target.value));
+$('bpmNum').addEventListener('change',e=>tempoChanged(e.target.value));
+$('half').onclick=()=>{const a=S.song.beatsAll.filter((_,i)=>i%2===0);rebeat(a,chooseDown(S.song.feat,a.slice(0,400)));};
+$('dbl').onclick=()=>{const a=[],b=S.song.beatsAll;for(let i=0;i<b.length;i++){a.push(b[i]);if(i+1<b.length)a.push((b[i]+b[i+1])/2);}rebeat(a,chooseDown(S.song.feat,a.slice(0,400)));};
+$('shift').onclick=()=>{const s=S.song;rebeat(s.beatsAll,(s.down+1)%4);};
+$('remix').onclick=()=>{S.seed++;regen();};
+$('restart').onclick=()=>startAudio(0);
+$('play').onclick=()=>{if(!S.src){startAudio(0);return;}const ctx=S.ctx;if(ctx.state==='running')ctx.suspend();else ctx.resume();};
+$('srcDemo').onclick=async()=>{if(S.song.kind==='demo')return;stopAudio();S.started=false;await loadDemo(120);};
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    setStatus('Decoding and analysing…');stopAudio();S.started=false;
+    const ctx=ensureCtx(),buf=await ctx.decodeAudioData(await f.arrayBuffer());
+    await new Promise(r=>setTimeout(r,30));
+    const a=await analyzeSong(buf);
+    S.song={kind:'file',buffer:buf,feat:a.feat,loop:false,label:`Uploaded: ${f.name} (${Math.round(buf.duration)} s)`};
+    applyBeats(S.song,a.all,a.down);computeBlocks(S.song);syncTempoUi();regen();setStatus('Analysed: ~'+S.song.bpm+' BPM');
+  }catch(err){setStatus('Could not read that audio file');}
+  e.target.value='';
+});
+$('clipFile').addEventListener('change',async e=>{
+  const files=[...e.target.files];let added=0,failed=0,bvhDone=false;
+  for(const f of files){
+    try{
+      const ext=f.name.split('.').pop().toLowerCase(),buf=await f.arrayBuffer();let clips=[];
+      let fix=null;
+      if(ext==='glb'||ext==='gltf'){const g=await new Promise((res,rej)=>gltfLoader.parse(buf,'',res,rej));clips=g.animations;fix=hipsFixFrom(g.scene);}
+      else if(ext==='fbx'){const g=new THREE.FBXLoader().parse(buf,''),bs=[];g.traverse(o=>{if(o.isBone)bs.push(o);});clips=g.animations.map(a=>retargetSkeleton(bs,a,a.name)).filter(Boolean);bvhDone=true;}
+      else if(ext==='bvh'){const r=new THREE.BVHLoader().parse(new TextDecoder().decode(buf)),c=retargetBvh(r,f.name.replace(/\.[^.]+$/,''));if(c){clips=[c];bvhDone=true;}else{$('libNote').textContent='Could not match that BVH skeleton to the character (needs a humanoid with hips, spine, arms and legs).';}}
+      for(const c of clips){
+        const fx=(ext==='bvh'||ext==='fbx')?null:pickHipsFix(fix,c),pre=prepareClip(c,{keepRoot:false,hipsFix:fx});
+        if(!pre.tracks.length||pre.duration<2)continue;
+        if(addClip(c,f.name.replace(/\.[^.]+$/,''),estimateNativeBpm(pre),false,fx))added++;
+      }
+      if(!clips.length)failed++;
+    }catch(err){failed++;}
+  }
+  $('libNote').textContent=added?`Added ${added} clip${added>1?'s':''}. Clip tempo is a guess: correct it if the motion looks off-beat.`:'No usable animation found in that file (needs a humanoid skeleton: Mixamo .fbx, a .bvh, or a .glb).';
+  if(added)rebuildAll();
+  e.target.value='';
+});
+$('tlin').addEventListener('click',e=>{
+  const r=$('tlin').getBoundingClientRect(),b=Math.round((e.clientX-r.left)/r.width*totalBeats()/4)*4;
+  startAudio(clamp(timeOfBeat(S.song,b),0,S.song.buffer.duration-.2));
+});
+
+/* ---------------- Frame loop ---------------- */
+const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+/* Pose for song beat pb. Steps overlap in a cross-fade centred on each boundary, and each step keeps running through its fade instead of freezing. */
+function poseAt(idx,pb,idleStep,idleT){
+  for(const c of S.clips)for(const a of c.acts)a.weight=0;
+  const clipT=(it,b)=>clamp(it.step.start+b*it.tm*60/it.step.native,0,it.step.clip.dur-.002);
+  const put=(it,b,w,slot)=>{const a=it.step.clip.acts[slot===undefined?it.i%2:slot];a.weight=w;a.time=clipT(it,b);};
+  if(idx<0){const a=idleStep.clip.acts[0];a.weight=1;a.time=clamp(idleStep.start+idleT*60/idleStep.native,0,idleStep.clip.dur-.002);}
+  else{
+    const L=S.seq.length,cur=S.seq[idx],loop=S.song&&S.song.loop,T=totalBeats();
+    const end=cur.start+cur.counts,rel=pb-cur.start;
+    let nx=idx+1<L?S.seq[idx+1]:(loop?S.seq[0]:null),nOff=idx+1<L?0:T;
+    let pv=idx>0?S.seq[idx-1]:(loop?S.seq[L-1]:null),pOff=idx>0?0:-T;
+    const fN=nx?nx.fade:0,fC=cur.fade;
+    if(nx&&pb>end-fN/2){const w=smooth((pb-(end-fN/2))/fN);put(cur,rel,1-w,cur.i%2);put(nx,pb-(nx.start+nOff),w,1-cur.i%2);}
+    else if(pv&&pb<cur.start+fC/2){const w=smooth((pb-(cur.start-fC/2))/fC);put(cur,rel,w,cur.i%2);put(pv,pb-(pv.start+pOff),1-w,1-cur.i%2);}
+    else put(cur,rel,1,cur.i%2);
+  }
+  mixer.update(0);
+}
+const drawer=$('drawer'),gear=$('gear');
+function setDrawer(o){drawer.classList.toggle('open',o);gear.setAttribute('aria-expanded',String(o));if(o)$('gclose').focus();else gear.focus();}
+gear.onclick=()=>setDrawer(!drawer.classList.contains('open'));
+$('gclose').onclick=()=>setDrawer(false);
+addEventListener('keydown',e=>{
+  if(/^(input|textarea|select)$/i.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='Escape')setDrawer(false);
+  else if(e.key==='c'||e.key==='C')gear.click();
+  else if(e.key===' '&&e.target.tagName!=='BUTTON'&&!$('play').disabled){e.preventDefault();$('play').click();}
+});
+let lastT=performance.now();
+function frame(now){
+  lastT=now;
+  const s=S.song;
+  if(s&&S.ready&&S.steps.length){
+    const beat=currentBeat(),idle=(now/1000)*s.bpm/60;
+    let pb=beat,idx=-1,t=0,cnt=-1;
+    if(pb!==null&&s.loop)pb=((pb%s.loopBeats)+s.loopBeats)%s.loopBeats;
+    if(pb!==null&&pb>=0&&pb<totalBeats()){
+      for(let i=0;i<S.seq.length;i++){const it=S.seq[i];if(pb>=it.start&&pb<it.start+it.counts){idx=i;t=Math.min(pb-it.start,it.counts-.001);break;}}
+      cnt=Math.floor(pb)%8;
+    }
+    const fr=(beat!==null?beat:idle),fp=fr-Math.floor(fr),pulse=Math.exp(-fp*5);
+    ringMat.opacity=.2+.6*pulse;ring.scale.setScalar(1+.06*pulse);
+    pinkL.intensity=.6+1.2*pulse;tealL.intensity=.6+1.0*(1-pulse);
+    if(idx!==S.idx){
+      S.idx=idx;
+      if(idx>=0){$('stepName').textContent=S.seq[idx].step.name;$('stepDesc').textContent=S.seq[idx].step.desc+' Playing at '+(S.seq[idx].bpm*S.seq[idx].tm/S.seq[idx].step.native).toFixed(2)+'× its original speed.';}
+      else if(beat!==null&&beat<0){$('stepName').textContent='Get ready…';$('stepDesc').textContent='Waiting for the first beat.';}
+      else if(beat!==null&&pb>=totalBeats()){$('stepName').textContent='Song finished';$('stepDesc').textContent='Press Restart to dance it again.';}
+      else{$('stepName').textContent='Press play';$('stepDesc').textContent='Choose a song, then press play.';}
+      S.seq.forEach((it,i)=>it.el&&it.el.classList.toggle('cur',i===idx));
+      renderNext(idx);
+    }
+    if(cnt!==S.cnt){S.cnt=cnt;[...cEl.children].forEach((c,i)=>{c.classList.toggle('on',i===cnt);c.classList.toggle('down',i===0);});}
+    const inn=$('tlin'),tl=$('tl');
+    if(pb!==null&&pb>=0){const px=clamp(pb/totalBeats(),0,1)*inn.offsetWidth;$('ph').style.transform=`translateX(${px}px)`;
+      if(inn.offsetWidth>tl.clientWidth+4)tl.scrollLeft=px-tl.clientWidth/2;}
+    poseAt(idx,pb,S.steps[0],((idle%S.steps[0].counts)+S.steps[0].counts)%S.steps[0].counts);
+  }
+  camera.position.set(camR*Math.sin(camPh)*Math.sin(camTh),0.9+camR*Math.cos(camPh),camR*Math.sin(camPh)*Math.cos(camTh));
+  camera.lookAt(0,.72,0);
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+(async()=>{
+  try{
+    await loadCharacter();
+    await loadDemo(120);
+    S.ready=true;$('play').disabled=false;setStatus('Ready');
+  }catch(err){setStatus('Could not load the dancer model');console.error(err);}
+})();
+})();
+</script>
+</body>
+</html>
