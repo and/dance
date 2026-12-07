@@ -486,7 +486,7 @@ function buildSteps(){
     if(c.dur<8*beat)counts=Math.max(4,Math.floor(c.dur/beat/4)*4);
     const len=counts*beat;
     /* a step may start on any second beat of the clip, so the choreographer can enter the clip where its pose matches the previous step */
-    let hop=2*beat;while((c.dur-len)/hop>40)hop*=2;
+    let hop=beat;while((c.dur-len)/hop>60)hop*=2;
     const n=Math.max(1,Math.floor((c.dur-len)/hop+1e-6)+1);
     for(let i=0;i<n;i++){
       const start=n===1?0:Math.min(i*hop,Math.max(0,c.dur-len));
@@ -494,6 +494,8 @@ function buildSteps(){
         motion:motionAmount(c.clip,start,Math.min(len,c.dur-start)),energy:2});
     }
   });
+  /* athletic steps (high kicks, deep squats) are only for loud sections, never soft ones or the intro */
+  if(holderG&&feetB.length)steps.forEach(st=>{const m=measureStep(st);st.lift=m.lift;st.drop=m.drop;st.hard=m.lift>HARD_LIFT||m.drop>HARD_DROP;});
   const order=steps.map((s,i)=>i).sort((a,b)=>steps[a].motion-steps[b].motion);
   order.forEach((si,rank)=>{steps[si].energy=1+Math.min(2,Math.floor(rank*3/steps.length));
     steps[si].desc=`Real motion-capture segment (${steps[si].counts} counts) from “${steps[si].clip.name}”, rated ${ENERGY_LABEL[steps[si].energy]} by how much the body moves.`;});
@@ -515,13 +517,42 @@ function renderLibrary(){
 }
 function rebuildAll(){buildSteps();renderLibrary();if(S.song)regen();}
 
+/* Foot grounding. Imported mocap has no root height, so deep squats and kicks would leave the dancer floating. Every frame we put the lowest foot back on the floor, so she never hangs in the air. */
+let holderG=null,feetB=[],hipsB=null,soleH=0.03,restHipsH=.9;
+const HARD_LIFT=.32,HARD_DROP=.28;
+const feetLow=()=>{let m=1e9;for(const b of feetB)m=Math.min(m,b.matrixWorld.elements[13]);return m;};
+function setupGround(){
+  const obj=n=>{const k=boneMap['mixamorig'+n];return k?model.getObjectByName(k):null;};
+  feetB=['LeftFoot','LeftToeBase','RightFoot','RightToeBase'].map(obj).filter(Boolean);
+  hipsB=obj('Hips');
+  const c=S.clips[0],a=c.acts[0];a.weight=1;a.time=0;mixer.update(0);holderG.updateMatrixWorld(true);
+  soleH=clamp(feetLow(),0,.1);restHipsH=hipsB?hipsB.matrixWorld.elements[13]-feetLow():.9;a.weight=0;
+}
+function groundFeet(){
+  if(!holderG||!feetB.length)return;
+  holderG.updateMatrixWorld(true);
+  const rel=feetLow()-holderG.position.y,target=soleH-rel;
+  holderG.position.y+=(target-holderG.position.y)*.7;
+}
+/* How hard is this step for a body? Leg lift (one foot far above the other, kicks) and squat depth, measured by posing the real skeleton. */
+function measureStep(st){
+  const c=st.clip;let lift=0,drop=0;
+  for(const k of S.clips)for(const a of k.acts)a.weight=0;
+  const a=c.acts[0];a.weight=1;const span=st.counts*60/st.native;
+  for(let i=0;i<8;i++){
+    a.time=clamp(st.start+span*i/7,0,c.dur-.002);mixer.update(0);holderG.updateMatrixWorld(true);
+    const ys=feetB.map(b=>b.matrixWorld.elements[13]),lo=Math.min(...ys),hi=Math.max(...ys);
+    lift=Math.max(lift,hi-lo);if(hipsB)drop=Math.max(drop,restHipsH-(hipsB.matrixWorld.elements[13]-lo));
+  }
+  a.weight=0;return {lift,drop};
+}
 async function loadCharacter(){
   const bin=atob(window.MICHELLE_GLB_B64),bytes=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   const gltf=await new Promise((res,rej)=>gltfLoader.parse(bytes.buffer,'',res,rej));
   model=gltf.scene;
   model.traverse(o=>{if(o.isMesh||o.isSkinnedMesh){o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;}});
-  const holder=new THREE.Group();holder.add(model);scene.add(holder);
+  const holder=new THREE.Group();holder.add(model);scene.add(holder);holderG=holder;
   holder.updateMatrixWorld(true);
   /* skeleton is already in metres via the model's own 0.01 scale; stand the lowest bone on the floor */
   let minY=1e9;const wp=new THREE.Vector3();
@@ -530,6 +561,7 @@ async function loadCharacter(){
   indexBones();mixer=new THREE.AnimationMixer(model);
   const samba=gltf.animations.find(a=>a.name==='SambaDance')||gltf.animations[0];
   addClip(samba,'Samba Dancing (Mixamo mocap)',null,true);
+  setupGround();
   /* extra styles from the CMU mocap library (BVH), retargeted onto the character like any imported clip */
   let nExtra=0;
   for(const m of (window.CMU_MOTIONS||[])){
@@ -751,20 +783,24 @@ function genSeq(){
       const tm=chooseTm(x,bl.bpm),rate=bl.bpm*tm/x.native;
       let sc=-Math.abs(x.energy-want)*1.6-1.4*Math.abs(Math.log2(rate))+rng()*.7-(hist.slice(-2).includes(x)?2.2:0)-(hist.slice(-3).some(h=>h.clip===x.clip&&Math.abs(h.start-x.start)<.75*x.counts*60/x.native)?1.2:0);
       if(bl.accent)sc+=1.8*mrank(x);else if(bl.energy===1)sc-=.9*mrank(x);
-      if(lastEnd){if(!x.sp)x.sp=clipPose(x.clip,x.start);sc-=7*poseDist(lastEnd,x.sp);}
+      if(x.hard&&!(bl.energy===3&&bl.amp>=.75&&blocks.indexOf(bl)>=3))sc-=14;
+      if(lastEnd){if(!x.sp)x.sp=clipPose(x.clip,x.start);{const g=poseDist(lastEnd,x.sp);sc-=9*g+30*Math.max(0,g-.35);}}
       if(sc>bs){bs=sc;best=x;}}return best;};
   blocks.forEach((bl,b)=>{
     const items=[];
+    /* the bigger the pose jump into a step, the longer the cross-fade, so a mismatch is spread over several beats instead of snapping */
+    const fadeIn=(st,bpm)=>{let g=0;if(lastEnd){if(!st.sp)st.sp=clipPose(st.clip,st.start);g=poseDist(lastEnd,st.sp);}return Math.min(3.6,fadeFor(bpm)*(1+2.2*clamp(g/.6,0,1)));};
     const push=(st,start,counts,note)=>{hist.push(st);const tm=chooseTm(st,bl.bpm),rate=bl.bpm*tm/st.native;
-      const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeFor(bl.bpm),
+      const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeIn(st,bl.bpm),
         reason:note||`${bl.accent?'accent · ':''}${ENERGY_LABEL[bl.energy]} section · ${ENERGY_LABEL[st.energy]} motion · ${rate.toFixed(2)}× speed · movement size ${Math.round(bl.amp*100)}%${tm!==1?' ('+(tm<1?'half':'double')+'-time)':''}`};
       it.endPose=clipPose(st.clip,st.start+counts*tm*60/st.native);lastEnd=it.endPose;
       seq.push(it);items.push(it);};
     let canRepeat=bl.repeat!==null&&byBlock[bl.repeat]&&byBlock[bl.repeat].length;
+    if(canRepeat&&byBlock[bl.repeat].some(o=>o.step.hard)&&!(bl.energy===3&&bl.amp>=.75))canRepeat=false;
     if(canRepeat&&lastEnd){const f0=byBlock[bl.repeat][0];if(!f0.step.sp)f0.step.sp=clipPose(f0.step.clip,f0.step.start);canRepeat=poseDist(lastEnd,f0.step.sp)<.3;}
     if(canRepeat){
       byBlock[bl.repeat].forEach(o=>{const tm=chooseTm(o.step,bl.bpm);hist.push(o.step);
-        const it={step:o.step,start:o.start+(b-bl.repeat)*8,counts:o.counts,energy:bl.energy,tm,bpm:bl.bpm,accent:false,fade:fadeFor(bl.bpm),
+        const it={step:o.step,start:o.start+(b-bl.repeat)*8,counts:o.counts,energy:bl.energy,tm,bpm:bl.bpm,accent:false,fade:fadeIn(o.step,bl.bpm),
           reason:`repeats the music of section ${bl.repeat+1}, so the same step · ${(bl.bpm*tm/o.step.native).toFixed(2)}× speed`};it.endPose=clipPose(o.step.clip,o.step.start+o.counts*tm*60/o.step.native);lastEnd=it.endPose;seq.push(it);items.push(it);});
     }else{
       const x=pick(bl,false);
@@ -948,6 +984,7 @@ function poseAt(idx,pb,idleStep,idleT){
   const amp=ampAt(idx<0?0:pb),rc=(idx<0?idleStep:S.seq[idx].step).clip;
   if(amp<.995){for(const c of S.clips)for(let k=0;k<2;k++)c.acts[k].weight*=amp;const ra=rc.acts[2];ra.weight=1-amp;ra.time=restTime(rc);}
   mixer.update(0);
+  groundFeet();
 }
 const drawer=$('drawer'),gear=$('gear');
 const pl=$('player'),fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
