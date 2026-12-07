@@ -21,10 +21,14 @@ three.js, the GLTF/FBX/BVH loaders and fflate load from cdnjs / jsdelivr, so you
 - The dance has an arc: each section gets a *movement size* from how loud it is relative to the rest of the song. Quiet intros start small and build, loud parts go full size, and a quiet ending winds down (a loud one stops abruptly).
 - Nothing is hard-coded to a song: tempo, beats, downbeat and 8-beat sections are detected from the audio, then steps are chosen and cross-faded so the dance is continuous.
 
+## Dance styles
+Bundled: Samba (Mixamo) and, from the CMU Graphics Lab mocap library (BVH conversion by B. Hahne, no usage restrictions), Charleston, lindy hop, lambada, modern dance, Russian dance, Macarena, salsa and Indian dance (`motions.js`, 30 fps, retargeted onto the character at load). The choreographer mixes them by section energy and pose continuity.
+
 ## Add motion
 Import `.fbx` (e.g. Mixamo, "without skin"), `.bvh` (e.g. CMU mocap) or `.glb` clips from the drawer. They are retargeted onto the character automatically.
 
 ## Licences — read before redistributing
+- `motions.js` is CMU mocap data: free to use per CMU and the BVH converter. Please keep the credit: *The data used in this project was obtained from mocap.cs.cmu.edu; the database was created with funding from NSF EIA-0196217.*
 - `michelle.js` embeds the Mixamo "Michelle" character and a Samba clip. Mixamo assets have their own terms and may not be redistributable; replace it with a model/clip you have rights to before making the repo public.
 - Do not commit any copyrighted songs, videos or choreography.
 - No LICENSE has been chosen yet.

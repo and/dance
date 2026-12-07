@@ -184,7 +184,7 @@ h3{margin:0;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spac
   <div>
     <h3>Still limited</h3>
     <ul>
-      <li>Only one bundled clip, so the "steps" are parts of one Samba. Variety needs more mocap: drop Mixamo .fbx or CMU .bvh files into the library on the right.</li>
+      <li>Bundled styles: Samba (Mixamo) plus Charleston, lindy hop, lambada, modern, Russian, Macarena, salsa and Indian dance from the CMU mocap library. Add more by dropping Mixamo .fbx or .bvh files into the Motion library.</li>
       <li>Each clip's own tempo is estimated from its motion (you can correct it) and the segments are not labelled as named dance steps.</li>
       <li>Clothes are part of the skinned body. There is no cloth simulation like the NeDO demo.</li>
       <li>Tempo and beats are estimated from the audio and can land on half or double time or on the wrong “1”; ½×, 2× and Shift “1” fix that. Time signature is assumed 4/4.</li>
@@ -198,6 +198,7 @@ h3{margin:0;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spac
 
 
 <script src="michelle.js"></script>
+<script src="motions.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
@@ -503,7 +504,7 @@ function renderLibrary(){
   S.clips.forEach((c,i)=>{
     const d=document.createElement('div');d.className='libr';
     const parts=S.steps.filter(s=>s.clip===c).length;
-    d.innerHTML=`<div class="t"><span title="${esc(c.name)}">${esc(c.name)}</span>${c.bundled?'':'<button data-rm="'+i+'">Remove</button>'}</div>`+
+    d.innerHTML=`<div class="t"><span title="${esc(c.name)}">${esc(c.name)}</span>${(c.bundled||c.builtin)?'':'<button data-rm="'+i+'">Remove</button>'}</div>`+
      `<div class="m">clip tempo <input type="number" min="50" max="200" step="1" value="${c.native}" data-bpm="${i}"> BPM · ${parts} part${parts===1?'':'s'} · ${c.dur.toFixed(1)} s</div>`;
     lib.appendChild(d);
   });
@@ -529,6 +530,15 @@ async function loadCharacter(){
   indexBones();mixer=new THREE.AnimationMixer(model);
   const samba=gltf.animations.find(a=>a.name==='SambaDance')||gltf.animations[0];
   addClip(samba,'Samba Dancing (Mixamo mocap)',null,true);
+  /* extra styles from the CMU mocap library (BVH), retargeted onto the character like any imported clip */
+  let nExtra=0;
+  for(const m of (window.CMU_MOTIONS||[])){
+    try{
+      const r=new THREE.BVHLoader().parse(m.bvh),c=retargetBvh(r,m.name);if(!c)continue;
+      const pre=prepareClip(c,{keepRoot:false,hipsFix:null});if(!pre.tracks.length||pre.duration<2)continue;
+      const e=addClip(c,m.name,estimateNativeBpm(pre),false,null);if(e){S.clips[S.clips.length-1].builtin=true;nExtra++;}
+    }catch(err){console.warn('skipped motion',m.name,err);}
+  }
   buildSteps();renderLibrary();
 }
 
