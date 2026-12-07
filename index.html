@@ -471,8 +471,9 @@ function addClip(raw,name,native,bundled,hipsFix){
   const clip=prepareClip(raw,{keepRoot:bundled,hipsFix:hipsFix||null});
   if(!clip.tracks.length)return false;
   native=native||estimateNativeBpm(clip);
-  const entry={name,clip,clip2:clip.clone(),dur:clip.duration,native,bundled,acts:[]};
-  entry.acts=[mixer.clipAction(entry.clip),mixer.clipAction(entry.clip2)];
+  const entry={name,clip,clip2:clip.clone(),clip3:clip.clone(),dur:clip.duration,native,bundled,acts:[]};
+  /* acts[0..1] are the two cross-fade slots; acts[2] holds a calm 'rest' pose that soft sections blend toward */
+  entry.acts=[mixer.clipAction(entry.clip),mixer.clipAction(entry.clip2),mixer.clipAction(entry.clip3)];
   entry.acts.forEach(a=>{a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;a.weight=0;a.play();});
   S.clips.push(entry);return true;
 }
@@ -695,8 +696,11 @@ function computeBlocks(song){
   const repeat=new Array(nb).fill(null);
   for(let b=4;b<nb;b++){let bl=null,bd=1e9;for(const L of lags)if(b-L>=0){const d=dist(b,b-L);if(d<bd){bd=d;bl=L;}}
     if(bl&&bd<=thrR&&!accent[b])repeat[b]=b-bl;}
+  /* Dance intensity arc: how big the movement is, from the section's loudness rank within this song. A song that opens quietly opens with small, easy movement and builds; a quiet ending winds down, a loud one ends abruptly. */
+  const rk=new Array(nb);order.forEach((bi,r)=>{rk[bi]=nb>1?r/(nb-1):1;});
+  const amp=rk.map((pc,b)=>{let a=.35+.65*Math.pow(pc,.85);if(b<3&&energy[b]<3)a=Math.min(a,.3+.12*b);return a;});
   song.blocks=[];
-  for(let b=0;b<nb;b++)song.blocks.push({energy:energy[b],accent:accent[b],repeat:repeat[b],bpm:480/(B[8*b+8]-B[8*b]),score:score[b]});
+  for(let b=0;b<nb;b++)song.blocks.push({energy:energy[b],accent:accent[b],repeat:repeat[b],bpm:480/(B[8*b+8]-B[8*b]),score:score[b],amp:amp[b]});
   song.blockEnergy=energy;
 }
 async function analyzeSong(buf){
@@ -743,7 +747,7 @@ function genSeq(){
     const items=[];
     const push=(st,start,counts,note)=>{hist.push(st);const tm=chooseTm(st,bl.bpm),rate=bl.bpm*tm/st.native;
       const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeFor(bl.bpm),
-        reason:note||`${bl.accent?'accent · ':''}${ENERGY_LABEL[bl.energy]} section · ${ENERGY_LABEL[st.energy]} motion · ${rate.toFixed(2)}× speed${tm!==1?' ('+(tm<1?'half':'double')+'-time)':''}`};
+        reason:note||`${bl.accent?'accent · ':''}${ENERGY_LABEL[bl.energy]} section · ${ENERGY_LABEL[st.energy]} motion · ${rate.toFixed(2)}× speed · movement size ${Math.round(bl.amp*100)}%${tm!==1?' ('+(tm<1?'half':'double')+'-time)':''}`};
       it.endPose=clipPose(st.clip,st.start+counts*tm*60/st.native);lastEnd=it.endPose;
       seq.push(it);items.push(it);};
     let canRepeat=bl.repeat!==null&&byBlock[bl.repeat]&&byBlock[bl.repeat].length;
@@ -904,6 +908,18 @@ $('clipFile').addEventListener('change',async e=>{
 /* ---------------- Frame loop ---------------- */
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 /* Pose for song beat pb. Steps overlap in a cross-fade centred on each boundary, and each step keeps running through its fade instead of freezing. */
+function ampAt(pb){
+  const bl=S.song.blocks,n=bl.length;if(!n)return 1;
+  const x=clamp(pb/8-.5,0,n-1),i=Math.floor(x),j=Math.min(n-1,i+1),f=smooth(x-i);
+  return bl[i].amp*(1-f)+bl[j].amp*f;
+}
+/* the clip's most 'central' pose: the sampled frame closest to all the others, so blending toward it shrinks the movement without distorting it */
+function restTime(c){
+  if(c.restT!==undefined)return c.restT;
+  const N=36,P=[],T=[];for(let k=0;k<N;k++){const t=c.dur*(k+.5)/N;T.push(t);P.push(clipPose(c,t));}
+  let bi=0,bs=1e9;for(let a=0;a<N;a++){let sum=0;for(let b=0;b<N;b++)sum+=poseDist(P[a],P[b]);if(sum<bs){bs=sum;bi=a;}}
+  return c.restT=T[bi];
+}
 function poseAt(idx,pb,idleStep,idleT){
   for(const c of S.clips)for(const a of c.acts)a.weight=0;
   const clipT=(it,b)=>clamp(it.step.start+b*it.tm*60/it.step.native,0,it.step.clip.dur-.002);
@@ -919,6 +935,8 @@ function poseAt(idx,pb,idleStep,idleT){
     else if(pv&&pb<cur.start+fC/2){const w=smooth((pb-(cur.start-fC/2))/fC);put(cur,rel,w,cur.i%2);put(pv,pb-(pv.start+pOff),1-w,1-cur.i%2);}
     else put(cur,rel,1,cur.i%2);
   }
+  const amp=ampAt(idx<0?0:pb),rc=(idx<0?idleStep:S.seq[idx].step).clip;
+  if(amp<.995){for(const c of S.clips)for(let k=0;k<2;k++)c.acts[k].weight*=amp;const ra=rc.acts[2];ra.weight=1-amp;ra.time=restTime(rc);}
   mixer.update(0);
 }
 const drawer=$('drawer'),gear=$('gear');
