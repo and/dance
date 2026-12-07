@@ -553,7 +553,7 @@ function groundFeet(strength){
   const rel=feetLow()-holderG.position.y,need=soleH-rel;
   if(strength<.01){
     /* clip carries its own hip height: only keep feet from sinking into the floor, never pull her down */
-    const t=Math.max(holderBase,need);
+    const t=window.__still?need:Math.max(holderBase,need);
     holderG.position.y+=(t-holderG.position.y)*.45;
     if(holderG.position.y<need-.012)holderG.position.y=need-.012;
     return;}
@@ -1011,6 +1011,19 @@ function restTime(c){
 const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion(),_P=new THREE.Quaternion(),_Qw=new THREE.Quaternion(),_Qr=new THREE.Quaternion(),_Tw=new THREE.Quaternion(),_Tr=new THREE.Quaternion(),_Sr=new THREE.Quaternion(),_Tg=new THREE.Quaternion(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3();
 let ampBones=null;
 /* keep the dancer facing the audience: hips yaw is eased toward front, fading to zero at a half turn so spins never jump */
+/* idle greeting: while waiting for the song she raises her right hand and waves */
+let waveB=null,waveAmt=0;
+function idleWave(up){const tsec=performance.now()/1000;
+  if(!waveB){const o=n=>{const k=boneMap['mixamorig'+n];return k?model.getObjectByName(k):null;};waveB={la:o('LeftArm'),a:o('RightArm'),f:o('RightForeArm'),h:o('RightHand')};}
+  const {a,f,h,la}=waveB;if(!a||!f)return;
+  if(la)la.quaternion.premultiply(_Qr.setFromAxisAngle(new THREE.Vector3(0,0,1),LEFT_SIGN*2.7*up));
+  const sw=Math.sin(tsec*7);
+  const z=new THREE.Vector3(0,0,1),x=new THREE.Vector3(1,0,0);
+  a.quaternion.premultiply(_Tg.setFromAxisAngle(z,WAVE_SIGN*0.9*up));
+  f.quaternion.multiply(_Tg.setFromAxisAngle(z,WAVE_SIGN*1.6*up+WAVE_SIGN*.45*sw*up));
+  if(h)h.quaternion.multiply(_Tg.setFromAxisAngle(x,.25*sw*up));
+}
+const WAVE_SIGN=1,LEFT_SIGN=-1;
 function faceCamera(){
   if(!hipsB||!hipsB.parent)return;
   hipsB.parent.updateWorldMatrix(true,false);hipsB.parent.matrixWorld.decompose(_v1,_P,_v2);
@@ -1058,7 +1071,7 @@ function poseAt(idx,pb,idleStep,idleT){
   const clipT=(it,b)=>clamp(it.step.start+b*it.tm*60/it.step.native,0,it.step.clip.dur-.002);
   const parts=[];let dip=0;
   const put=(it,b,w,slot)=>{const a=it.step.clip.acts[slot===undefined?it.i%2:slot];a.weight=w;a.time=clipT(it,b);parts.push([it.step.clip,w]);};
-  if(idx<0){const a=idleStep.clip.acts[0];a.weight=1;a.time=clamp(idleStep.start+idleT*60/idleStep.native,0,idleStep.clip.dur-.002);parts.push([idleStep.clip,1]);}
+  if(idx<0){const a=idleStep.clip.acts[0];a.weight=1;a.time=clamp(idleStep.start,0,idleStep.clip.dur-.002);parts.push([idleStep.clip,1]);}
   else{
     const L=S.seq.length,cur=S.seq[idx],loop=S.song&&S.song.loop,T=totalBeats();
     const end=cur.start+cur.counts,rel=pb-cur.start;
@@ -1070,11 +1083,13 @@ function poseAt(idx,pb,idleStep,idleT){
     else put(cur,rel,1,cur.i%2);
   }
   /* movement size: after the mixer has posed the body, ease every joint (except the hips, which carry the facing direction) toward the clip's calm pose. Around a hard join the size dips, like a dancer easing off to change direction, then builds again. */
-  const amp=ampAt(idx<0?0:pb)*(1-.75*dip);
+  window.__still=idx<0;
+  const amp=idx<0?0:ampAt(pb)*(1-.75*dip);
   mixer.update(0);
   if(amp<.995)applyAmp(parts,amp);
   if(hipsB&&amp<.995)hipsB.position.y=hipsRestY+(hipsB.position.y-hipsRestY)*amp;
   faceCamera();
+  waveAmt+=((idx<0?1:0)-waveAmt)*.1;if(waveAmt>.01)idleWave(waveAmt);
   let wt=0,wn=0;for(const c of S.clips)for(let k=0;k<2;k++){const w=c.acts[k].weight;wt+=w;if(c.noRoot)wn+=w;}
   groundFeet(wt>0?wn/wt:0);
 }
