@@ -533,7 +533,7 @@ function renderLibrary(){
 function rebuildAll(){buildSteps();renderLibrary();if(S.song)regen();}
 
 /* Foot grounding. Imported mocap has no root height, so deep squats and kicks would leave the dancer floating. Every frame we put the lowest foot back on the floor, so she never hangs in the air. */
-let holderG=null,feetB=[],hipsB=null,soleH=0.03,restHipsH=.9,holderBase=0;
+let hipsRestY=0,holderG=null,feetB=[],hipsB=null,soleH=0.03,restHipsH=.9,holderBase=0;
 const HARD_LIFT=.32,HARD_DROP=.28;
 const feetLow=()=>{let m=1e9;for(const b of feetB)m=Math.min(m,b.matrixWorld.elements[13]);return m;};
 function setupGround(){
@@ -542,14 +542,22 @@ function setupGround(){
   hipsB=obj('Hips');
   holderBase=holderG.position.y;
   const c=S.clips[0],a=c.acts[0];a.weight=1;a.time=0;mixer.update(0);holderG.updateMatrixWorld(true);
-  soleH=clamp(feetLow(),0,.1);restHipsH=hipsB?hipsB.matrixWorld.elements[13]-feetLow():.9;a.weight=0;
+  soleH=clamp(feetLow(),0,.1);restHipsH=hipsB?hipsB.matrixWorld.elements[13]-feetLow():.9;
+  if(hipsB){let sy=0;for(let i=0;i<12;i++){a.time=c.dur*i/12;mixer.update(0);sy+=hipsB.position.y;}hipsRestY=sy/12;}
+  a.weight=0;
 }
 /* strength 0..1: how much of the current pose comes from clips without root height (CMU/imported). Samba carries its own hip height, so it is left alone. */
 function groundFeet(strength){
   if(!holderG||!feetB.length)return;
-  if(strength<.01){holderG.position.y+=(holderBase-holderG.position.y)*.5;return;}
   holderG.updateMatrixWorld(true);
-  const rel=feetLow()-holderG.position.y,target=holderBase+strength*((soleH-rel)-holderBase);
+  const rel=feetLow()-holderG.position.y,need=soleH-rel;
+  if(strength<.01){
+    /* clip carries its own hip height: only keep feet from sinking into the floor, never pull her down */
+    const t=Math.max(holderBase,need);
+    holderG.position.y+=(t-holderG.position.y)*.45;
+    if(holderG.position.y<need-.012)holderG.position.y=need-.012;
+    return;}
+  const target=holderBase+strength*(need-holderBase);
   holderG.position.y+=(target-holderG.position.y)*.7;
 }
 /* How hard is this step for a body? Leg lift (one foot far above the other, kicks) and squat depth, measured by posing the real skeleton. */
@@ -1065,6 +1073,7 @@ function poseAt(idx,pb,idleStep,idleT){
   const amp=ampAt(idx<0?0:pb)*(1-.75*dip);
   mixer.update(0);
   if(amp<.995)applyAmp(parts,amp);
+  if(hipsB&&amp<.995)hipsB.position.y=hipsRestY+(hipsB.position.y-hipsRestY)*amp;
   faceCamera();
   let wt=0,wn=0;for(const c of S.clips)for(let k=0;k<2;k++){const w=c.acts[k].weight;wt+=w;if(c.noRoot)wn+=w;}
   groundFeet(wt>0?wn/wt:0);
