@@ -2,6 +2,12 @@
 
 Load any song and a skinned 3D dancer performs motion-capture steps cut to the music's beat.
 
+![Beat-synced dance: the stage with Play, Choose song and Controls](docs/screenshot.png)
+
+Controls drawer (hidden by default):
+
+![Controls drawer with timeline, tempo, motion library and analysis](docs/screenshot-controls.png)
+
 ## Run
 Static files, no build. Serve the folder (e.g. `python3 -m http.server`) and open `index.html`.
 three.js, GLTF/FBX/BVH loaders and fflate load from cdnjs / jsdelivr, so you need internet.
