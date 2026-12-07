@@ -104,7 +104,7 @@ h3{margin:0;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spac
     <div class="stagewrap" id="wrap">
       <canvas id="c"></canvas>
       <div class="status" id="status">Loading dancer…</div>
-      <div class="hint">drag to orbit · scroll to zoom</div>
+      <div class="hint">drag to orbit · scroll to zoom · Space play/pause · ←/→ step · Shift+←/→ ±5 s</div>
       <div class="bar">
         <label class="filebtn">Choose song<input type="file" id="file" accept="audio/*"></label>
         <button id="full" title="Full screen (F)" aria-label="Full screen">⛶</button>
@@ -1017,13 +1017,35 @@ $('full').onclick=toggleFull;
 function setDrawer(o){drawer.classList.toggle('open',o);gear.setAttribute('aria-expanded',String(o));if(o)$('gclose').focus();else gear.focus();}
 gear.onclick=()=>setDrawer(!drawer.classList.contains('open'));
 $('gclose').onclick=()=>setDrawer(false);
+/* Keyboard: Space play/pause, ←/→ previous/next step, Shift+←/→ 5 s back/forward */
+function seekBeat(b){if(!S.song)return;S.seeked=true;startAudio(clamp(timeOfBeat(S.song,Math.max(0,b)),0,S.song.buffer.duration-.2));}
+function seekSecs(d){
+  const s=S.song;if(!s)return;
+  let t=(S.ctx&&S.src)?S.ctx.currentTime-S.t0:0;const dur=s.buffer.duration;
+  if(s.loop){const L=timeOfBeat(s,s.loopBeats);t=((t+d)%L+L)%L;}else t=clamp(t+d,0,dur-.2);
+  startAudio(t);
+}
+function seekStep(dir){
+  const s=S.song;if(!s||!S.seq.length)return;
+  const cb=currentBeat(),pb=cb===null?-1:(s.loop?((cb%s.loopBeats)+s.loopBeats)%s.loopBeats:cb);
+  let i=S.seq.findIndex(it=>pb>=it.start&&pb<it.start+it.counts);
+  if(dir>0){const n=i<0?(pb<0?0:S.seq.length-1):Math.min(S.seq.length-1,i+1);seekBeat(S.seq[n].start);}
+  else{if(i<0)i=pb<0?0:S.seq.length-1;const n=(pb-S.seq[i].start>1.5||i===0)?i:i-1;seekBeat(S.seq[n].start);}
+}
 addEventListener('keydown',e=>{
   if(/^(input|textarea|select)$/i.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key==='Escape')setDrawer(false);
   else if(e.key==='c'||e.key==='C')gear.click();
   else if(e.key==='f'||e.key==='F')toggleFull();
-  else if(e.key===' '&&e.target.tagName!=='BUTTON'&&!$('play').disabled){e.preventDefault();$('play').click();}
+  else if(e.key===' '){e.preventDefault();if(!$('play').disabled&&!e.repeat)$('play').click();}
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    if(!S.song||$('play').disabled)return;e.preventDefault();
+    const d=e.key==='ArrowRight'?1:-1;
+    if(e.shiftKey)seekSecs(5*d);else seekStep(d);
+  }
 });
+/* a focused button would also "click" on Space key-up; we already handled Space on key-down */
+addEventListener('keyup',e=>{if(e.key===' '&&!/^(input|textarea|select)$/i.test(e.target.tagName))e.preventDefault();});
 let lastT=performance.now();
 function frame(now){
   lastT=now;

@@ -18,7 +18,7 @@ three.js, the GLTF/FBX/BVH loaders and fflate load from cdnjs / jsdelivr, so you
 - Under the stage: **Play / Pause**, the elapsed time, and a **seekable timeline**. Each block is a dance step coloured by the song's energy (soft / medium / high), with the loudness profile drawn over it. Click or drag to jump.
 - On the stage: **Choose song**, **⛶ Full screen** (`F`) and **⚙ Controls**. Everything else is in the Controls drawer (`C` to open, `Esc` to close): tempo (half/double/shift), motion library, analysis and the step list.
 - **Dance styles per song:** in the drawer, tick the styles you want for the current song (or *All styles* / *Only Samba*). The dance is re-planned immediately. Each song remembers its own choice, and a new song starts with every style on.
-- `Space` plays/pauses.
+- **Keyboard:** `Space` play/pause · `←` / `→` previous / next step (`←` first restarts the current step) · `Shift+←` / `Shift+→` jump 5 s · `F` full screen · `C` controls.
 - The dance has an arc: each section gets a *movement size* from how loud it is relative to the rest of the song. Quiet intros start small and build, loud parts go full size, and a quiet ending winds down (a loud one stops abruptly).
 - Nothing is hard-coded to a song: tempo, beats, downbeat and 8-beat sections are detected from the audio, then steps are chosen and cross-faded so the dance is continuous.
 
