@@ -411,7 +411,8 @@ function prepareClip(clip,opts){
       const v=tr.values.slice(),n=v.length/3,mean=[0,0,0],am=[0,0,0];
       for(let i=0;i<n;i++)for(let k=0;k<3;k++){mean[k]+=v[i*3+k]/n;am[k]+=Math.abs(v[i*3+k])/n;}
       const vert=am.indexOf(Math.max(...am));
-      for(let i=0;i<n;i++)for(let k=0;k<3;k++)if(k!==vert)v[i*3+k]=mean[k]+(v[i*3+k]-mean[k])*.25;
+      /* keep only the up/down motion of the hips: sideways and forward travel made the dancer drift across the stage and jump between steps */
+      for(let i=0;i<n;i++)for(let k=0;k<3;k++)if(k!==vert)v[i*3+k]=mean[k];
       tracks.push(new THREE.VectorKeyframeTrack(actual+'.position',Array.from(tr.times),Array.from(v)));
       return;
     }
@@ -475,7 +476,7 @@ function addClip(raw,name,native,bundled,hipsFix){
   const clip=prepareClip(raw,{keepRoot:bundled,hipsFix:hipsFix||null});
   if(!clip.tracks.length)return false;
   native=native||estimateNativeBpm(clip);
-  const entry={name,clip,clip2:clip.clone(),clip3:clip.clone(),dur:clip.duration,native,bundled,acts:[]};
+  const entry={name,clip,clip2:clip.clone(),clip3:clip.clone(),dur:clip.duration,native,bundled,noRoot:!bundled,acts:[]};
   /* acts[0..1] are the two cross-fade slots; acts[2] holds a calm 'rest' pose that soft sections blend toward */
   entry.acts=[mixer.clipAction(entry.clip),mixer.clipAction(entry.clip2),mixer.clipAction(entry.clip3)];
   entry.acts.forEach(a=>{a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;a.weight=0;a.play();});
@@ -532,20 +533,23 @@ function renderLibrary(){
 function rebuildAll(){buildSteps();renderLibrary();if(S.song)regen();}
 
 /* Foot grounding. Imported mocap has no root height, so deep squats and kicks would leave the dancer floating. Every frame we put the lowest foot back on the floor, so she never hangs in the air. */
-let holderG=null,feetB=[],hipsB=null,soleH=0.03,restHipsH=.9;
+let holderG=null,feetB=[],hipsB=null,soleH=0.03,restHipsH=.9,holderBase=0;
 const HARD_LIFT=.32,HARD_DROP=.28;
 const feetLow=()=>{let m=1e9;for(const b of feetB)m=Math.min(m,b.matrixWorld.elements[13]);return m;};
 function setupGround(){
   const obj=n=>{const k=boneMap['mixamorig'+n];return k?model.getObjectByName(k):null;};
   feetB=['LeftFoot','LeftToeBase','RightFoot','RightToeBase'].map(obj).filter(Boolean);
   hipsB=obj('Hips');
+  holderBase=holderG.position.y;
   const c=S.clips[0],a=c.acts[0];a.weight=1;a.time=0;mixer.update(0);holderG.updateMatrixWorld(true);
   soleH=clamp(feetLow(),0,.1);restHipsH=hipsB?hipsB.matrixWorld.elements[13]-feetLow():.9;a.weight=0;
 }
-function groundFeet(){
+/* strength 0..1: how much of the current pose comes from clips without root height (CMU/imported). Samba carries its own hip height, so it is left alone. */
+function groundFeet(strength){
   if(!holderG||!feetB.length)return;
+  if(strength<.01){holderG.position.y+=(holderBase-holderG.position.y)*.5;return;}
   holderG.updateMatrixWorld(true);
-  const rel=feetLow()-holderG.position.y,target=soleH-rel;
+  const rel=feetLow()-holderG.position.y,target=holderBase+strength*((soleH-rel)-holderBase);
   holderG.position.y+=(target-holderG.position.y)*.7;
 }
 /* How hard is this step for a body? Leg lift (one foot far above the other, kicks) and squat depth, measured by posing the real skeleton. */
@@ -794,8 +798,9 @@ const untestedNames=()=>new Set(S.clips.filter(k=>k.untested).map(k=>k.name));
 const ensureOff=()=>{if(S.song&&!S.song.off)S.song.off=untestedNames();return S.song&&S.song.off;};
 const styleOn=c=>{const off=S.song&&S.song.off;return off?!off.has(c.name):!c.untested;};
 function activeSteps(){const a=S.steps.filter(st=>styleOn(st.clip));return a.length?a:S.steps;}
+const JD=.12; /* seconds of clip time used to read the direction of motion at a join */
 function genSeq(){
-  const s=S.song,rng=mulberry(S.seed*7919+11),seq=[],hist=[],blocks=s.blocks,byBlock=[];let lastEnd=null;
+  const s=S.song,rng=mulberry(S.seed*7919+11),seq=[],hist=[],blocks=s.blocks,byBlock=[];let lastEnd=null,lastEnd0=null,lastRate=null;
   const pool=activeSteps(),nClips=new Set(pool.map(x=>x.clip)).size,ms=pool.map(x=>x.motion).sort((a,b)=>a-b),mrank=x=>{let k=0;while(k<ms.length&&ms[k]<x.motion)k++;return ms.length>1?k/(ms.length-1):.5;};
   const pick=(bl,only4)=>{const c=pool.filter(x=>!only4||x.counts===4),list=c.length?c:pool;let best=null,bs=-1e9;
     const want=bl.accent?3:bl.energy;
@@ -805,24 +810,32 @@ function genSeq(){
       if(bl.accent)sc+=1.8*mrank(x);else if(bl.energy===1)sc-=.9*mrank(x);
       if(nClips>1&&hist.length>=2&&hist.slice(-2).every(h=>h.clip===x.clip))sc-=1.5;
       if(x.hard&&!(bl.energy===3&&bl.amp>=.75&&blocks.indexOf(bl)>=3))sc-=14;
-      if(lastEnd){if(!x.sp)x.sp=clipPose(x.clip,x.start);{const g=poseDist(lastEnd,x.sp);sc-=9*g+30*Math.max(0,g-.35);}}
+      if(lastEnd){
+        if(!x.sp){x.sp=clipPose(x.clip,x.start);x.sp1=clipPose(x.clip,Math.min(x.clip.dur-.002,x.start+JD));}
+        const g=poseDist(lastEnd,x.sp);sc-=9*g+30*Math.max(0,g-.35);
+        /* a human keeps moving through a change: penalise a step that makes the body reverse direction at the join */
+        const dA=poseDist(lastEnd0,lastEnd),dB=poseDist(x.sp,x.sp1),rev=Math.max(0,dA+dB-poseDist(lastEnd0,x.sp1)-g);
+        sc-=6*rev;
+        if(lastRate)sc-=1.2*Math.abs(Math.log2(rate/lastRate));
+      }
       if(sc>bs){bs=sc;best=x;}}return best;};
   blocks.forEach((bl,b)=>{
     const items=[];
     /* the bigger the pose jump into a step, the longer the cross-fade, so a mismatch is spread over several beats instead of snapping */
-    const fadeIn=(st,bpm)=>{let g=0;if(lastEnd){if(!st.sp)st.sp=clipPose(st.clip,st.start);g=poseDist(lastEnd,st.sp);}return Math.min(3.6,fadeFor(bpm)*(1+2.2*clamp(g/.6,0,1)));};
+    const dipFor=st=>{if(!lastEnd)return 0;if(!st.sp){st.sp=clipPose(st.clip,st.start);st.sp1=clipPose(st.clip,Math.min(st.clip.dur-.002,st.start+JD));}return clamp((poseDist(lastEnd,st.sp)-.2)/.3,0,1);};
+    const fadeIn=(st,bpm)=>{let g=0;if(lastEnd){if(!st.sp){st.sp=clipPose(st.clip,st.start);st.sp1=clipPose(st.clip,Math.min(st.clip.dur-.002,st.start+JD));}g=poseDist(lastEnd,st.sp);}return Math.min(2.5,fadeFor(bpm)*(1+.8*clamp(g/.6,0,1)));};
     const push=(st,start,counts,note)=>{hist.push(st);const tm=chooseTm(st,bl.bpm),rate=bl.bpm*tm/st.native;
-      const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeIn(st,bl.bpm),
+      const it={step:st,start,counts,energy:bl.energy,tm,bpm:bl.bpm,accent:bl.accent,fade:fadeIn(st,bl.bpm),dip:dipFor(st),
         reason:note||`${bl.accent?'accent · ':''}${ENERGY_LABEL[bl.energy]} section · ${ENERGY_LABEL[st.energy]} motion · ${rate.toFixed(2)}× speed · movement size ${Math.round(bl.amp*100)}%${tm!==1?' ('+(tm<1?'half':'double')+'-time)':''}`};
-      it.endPose=clipPose(st.clip,st.start+counts*tm*60/st.native);lastEnd=it.endPose;
+      {const eT=st.start+counts*tm*60/st.native;it.endPose=clipPose(st.clip,eT);it.end0=clipPose(st.clip,Math.max(0,eT-JD));}lastEnd=it.endPose;lastEnd0=it.end0;lastRate=rate;
       seq.push(it);items.push(it);};
     let canRepeat=bl.repeat!==null&&byBlock[bl.repeat]&&byBlock[bl.repeat].length;
     if(canRepeat&&byBlock[bl.repeat].some(o=>o.step.hard)&&!(bl.energy===3&&bl.amp>=.75))canRepeat=false;
     if(canRepeat&&lastEnd){const f0=byBlock[bl.repeat][0];if(!f0.step.sp)f0.step.sp=clipPose(f0.step.clip,f0.step.start);canRepeat=poseDist(lastEnd,f0.step.sp)<.3;}
     if(canRepeat){
       byBlock[bl.repeat].forEach(o=>{const tm=chooseTm(o.step,bl.bpm);hist.push(o.step);
-        const it={step:o.step,start:o.start+(b-bl.repeat)*8,counts:o.counts,energy:bl.energy,tm,bpm:bl.bpm,accent:false,fade:fadeIn(o.step,bl.bpm),
-          reason:`repeats the music of section ${bl.repeat+1}, so the same step · ${(bl.bpm*tm/o.step.native).toFixed(2)}× speed`};it.endPose=clipPose(o.step.clip,o.step.start+o.counts*tm*60/o.step.native);lastEnd=it.endPose;seq.push(it);items.push(it);});
+        const it={step:o.step,start:o.start+(b-bl.repeat)*8,counts:o.counts,energy:bl.energy,tm,bpm:bl.bpm,accent:false,fade:fadeIn(o.step,bl.bpm),dip:dipFor(o.step),
+          reason:`repeats the music of section ${bl.repeat+1}, so the same step · ${(bl.bpm*tm/o.step.native).toFixed(2)}× speed`};{const eT=o.step.start+o.counts*tm*60/o.step.native;it.endPose=clipPose(o.step.clip,eT);it.end0=clipPose(o.step.clip,Math.max(0,eT-JD));}lastEnd=it.endPose;lastEnd0=it.end0;lastRate=bl.bpm*tm/o.step.native;seq.push(it);items.push(it);});
     }else{
       const x=pick(bl,false);
       if(x.counts>=8)push(x,b*8,8);else{push(x,b*8,4);push(pick(bl,true),b*8+4,4);}
@@ -987,25 +1000,61 @@ function restTime(c){
   let bi=0,bs=1e9;for(let a=0;a<N;a++){let sum=0;for(let b=0;b<N;b++)sum+=poseDist(P[a],P[b]);if(sum<bs){bs=sum;bi=a;}}
   return c.restT=T[bi];
 }
+const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion(),_P=new THREE.Quaternion(),_Qw=new THREE.Quaternion(),_Qr=new THREE.Quaternion(),_Tw=new THREE.Quaternion(),_Tr=new THREE.Quaternion(),_Sr=new THREE.Quaternion(),_Tg=new THREE.Quaternion(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3();
+let ampBones=null;
+function applyAmp(parts,amp){
+  if(!ampBones){ampBones=[];model.traverse(o=>{if(o.isBone&&!/Hips$/.test(o.name))ampBones.push(o);});}
+  const per=new Map();let tot=0;for(const [c,w] of parts){per.set(c,(per.get(c)||0)+w);tot+=w;}
+  if(tot<=0)return;
+  const cl=[...per.entries()];
+  for(const b of ampBones){
+    let have=false;
+    for(const [c,w] of cl){
+      restTime(c);const it=c.itp&&c.itp[b.name];if(!it)continue;
+      const r=it.evaluate(c.restT);_qb.set(r[0],r[1],r[2],r[3]);
+      if(!have){_qa.copy(_qb);have=true;acc=w;}else{acc+=w;_qa.slerp(_qb,w/acc);}
+    }
+    if(have)b.quaternion.slerp(_qa,1-amp);
+  }
+  /* hips: keep the current facing (rotation about the vertical) and ease only the tilt/sway toward the calm pose, so there is never a flip */
+  if(hipsB&&hipsB.parent){
+    let have=false;
+    for(const [c,w] of cl){const it=c.itp&&c.itp[hipsB.name];if(!it)continue;const r=it.evaluate(c.restT);_qb.set(r[0],r[1],r[2],r[3]);if(!have){_qa.copy(_qb);have=true;acc=w;}else{acc+=w;_qa.slerp(_qb,w/acc);}}
+    if(have){
+      hipsB.parent.updateWorldMatrix(true,false);hipsB.parent.matrixWorld.decompose(_v1,_P,_v2);
+      _Qw.copy(_P).multiply(hipsB.quaternion);_Qr.copy(_P).multiply(_qa);
+      const tw=(q,o)=>{o.set(0,q.y,0,q.w);const l=o.length();if(l<1e-6)o.set(0,0,0,1);else o.set(0,q.y/l,0,q.w/l);return o;};
+      tw(_Qw,_Tw);tw(_Qr,_Tr);
+      _Sr.copy(_Qr).multiply(_Tr.clone().invert());
+      _Tg.copy(_Sr).multiply(_Tw);
+      _Qw.slerp(_Tg,1-amp);
+      hipsB.quaternion.copy(_P.clone().invert().multiply(_Qw));
+    }
+  }
+}
+let acc=0;
 function poseAt(idx,pb,idleStep,idleT){
   for(const c of S.clips)for(const a of c.acts)a.weight=0;
   const clipT=(it,b)=>clamp(it.step.start+b*it.tm*60/it.step.native,0,it.step.clip.dur-.002);
-  const put=(it,b,w,slot)=>{const a=it.step.clip.acts[slot===undefined?it.i%2:slot];a.weight=w;a.time=clipT(it,b);};
-  if(idx<0){const a=idleStep.clip.acts[0];a.weight=1;a.time=clamp(idleStep.start+idleT*60/idleStep.native,0,idleStep.clip.dur-.002);}
+  const parts=[];let dip=0;
+  const put=(it,b,w,slot)=>{const a=it.step.clip.acts[slot===undefined?it.i%2:slot];a.weight=w;a.time=clipT(it,b);parts.push([it.step.clip,w]);};
+  if(idx<0){const a=idleStep.clip.acts[0];a.weight=1;a.time=clamp(idleStep.start+idleT*60/idleStep.native,0,idleStep.clip.dur-.002);parts.push([idleStep.clip,1]);}
   else{
     const L=S.seq.length,cur=S.seq[idx],loop=S.song&&S.song.loop,T=totalBeats();
     const end=cur.start+cur.counts,rel=pb-cur.start;
     let nx=idx+1<L?S.seq[idx+1]:(loop?S.seq[0]:null),nOff=idx+1<L?0:T;
     let pv=idx>0?S.seq[idx-1]:(loop?S.seq[L-1]:null),pOff=idx>0?0:-T;
     const fN=nx?nx.fade:0,fC=cur.fade;
-    if(nx&&pb>end-fN/2){const w=smooth((pb-(end-fN/2))/fN);put(cur,rel,1-w,cur.i%2);put(nx,pb-(nx.start+nOff),w,1-cur.i%2);}
-    else if(pv&&pb<cur.start+fC/2){const w=smooth((pb-(cur.start-fC/2))/fC);put(cur,rel,w,cur.i%2);put(pv,pb-(pv.start+pOff),1-w,1-cur.i%2);}
+    if(nx&&pb>end-fN/2){const w=smooth((pb-(end-fN/2))/fN);put(cur,rel,1-w,cur.i%2);put(nx,pb-(nx.start+nOff),w,1-cur.i%2);dip=(nx.dip||0)*smooth(1-(end-pb)/(fN/2)*1);dip=(nx.dip||0)*smooth(clamp(1-Math.abs(pb-end)/(fN/2),0,1));}
+    else if(pv&&pb<cur.start+fC/2){const w=smooth((pb-(cur.start-fC/2))/fC);put(cur,rel,w,cur.i%2);put(pv,pb-(pv.start+pOff),1-w,1-cur.i%2);dip=(cur.dip||0)*smooth(clamp(1-Math.abs(pb-cur.start)/(fC/2),0,1));}
     else put(cur,rel,1,cur.i%2);
   }
-  const amp=ampAt(idx<0?0:pb),rc=(idx<0?idleStep:S.seq[idx].step).clip;
-  if(amp<.995){for(const c of S.clips)for(let k=0;k<2;k++)c.acts[k].weight*=amp;const ra=rc.acts[2];ra.weight=1-amp;ra.time=restTime(rc);}
+  /* movement size: after the mixer has posed the body, ease every joint (except the hips, which carry the facing direction) toward the clip's calm pose. Around a hard join the size dips, like a dancer easing off to change direction, then builds again. */
+  const amp=ampAt(idx<0?0:pb)*(1-.75*dip);
   mixer.update(0);
-  groundFeet();
+  if(amp<.995)applyAmp(parts,amp);
+  let wt=0,wn=0;for(const c of S.clips)for(let k=0;k<2;k++){const w=c.acts[k].weight;wt+=w;if(c.noRoot)wn+=w;}
+  groundFeet(wt>0?wn/wt:0);
 }
 const drawer=$('drawer'),gear=$('gear');
 const pl=$('player'),fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
